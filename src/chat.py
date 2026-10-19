@@ -659,6 +659,7 @@ class ChatEngine:
         term = _match_term(text, entries)
         if term and (any(k in text for k in ("什么", "意思", "含义", "解释", "为什么", "怎么",
                                             "讲讲", "介绍", "啥")) or len(text) <= 8):
+            self.last_meta["kb"] = {"mode": "term", "hits": [term["title"]]}
             reply = f"【{term['title']}】\n{term['text']}"
             if not complete:
                 reply += f"\n\n{_ask_text(updated, self.today)}"

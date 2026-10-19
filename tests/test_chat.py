@@ -46,6 +46,36 @@ class ChatSlotTest(unittest.TestCase):
         r = self.engine.respond("有兄弟吗？", {"year": 2027, "zodiac": "兔"})
         self.assertEqual(r["missing"], "brother")
 
+    def test_brother_question_with_you_mei_you_is_not_an_answer(self):
+        r = self.engine.respond("有没有兄弟", {"year": 2027, "zodiac": "兔"})
+        self.assertEqual(r["missing"], "brother")
+
+    def test_bare_bu_duan_short_answers_fill_brother(self):
+        """被追问后回答「没有/没/无/木有/有的」必须能识别（回归：曾反复追问）。"""
+        for word, expected in (("没有", False), ("没", False), ("无", False),
+                               ("木有", False), ("没有哦", False), ("冇", False),
+                               ("有的", True), ("有", True)):
+            r = self.engine.respond(word, {"year": 2027, "zodiac": "兔"})
+            self.assertIs(r["slots"]["brother"], expected, msg=word)
+            self.assertIsNone(r["missing"], msg=word)
+            self.assertIsNotNone(r["result"], msg=word)
+
+    def test_short_answer_not_parsed_when_slot_already_set(self):
+        """兄弟已确认时，别的句子里出现“没有”不能覆盖已确认的值。"""
+        r = self.engine.respond("2028年没有别的说法吧",
+                                {"year": 2027, "zodiac": "兔", "brother": True})
+        self.assertIs(r["slots"]["brother"], True)
+
+    def test_long_sentence_with_mei_you_not_misread(self):
+        """兄弟槽位缺失时，长句里出现“没有”不应被当成兄弟回答。"""
+        r = self.engine.respond("我们家没有这种讲究呀", {"year": 2027, "zodiac": "兔"})
+        self.assertEqual(r["missing"], "brother")
+
+    def test_short_answer_with_punctuation_still_parsed(self):
+        r = self.engine.respond("没有，再想想", {"year": 2027, "zodiac": "兔"})
+        self.assertIs(r["slots"]["brother"], False)
+        self.assertIsNone(r["missing"])
+
     def test_invalid_year_is_ignored(self):
         r = self.engine.respond("1200年结婚", {})
         self.assertNotIn("year", r["slots"])

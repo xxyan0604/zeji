@@ -246,13 +246,44 @@ _NEG_BROTHER = ("没有兄弟", "无兄弟", "没兄弟", "没有哥哥", "没�
 _POS_BROTHER = ("有兄弟", "有哥哥", "有弟弟", "有个哥哥", "有个弟弟", "有兄",
                 "兄弟俩", "兄妹俩", "姐弟俩", "哥哥", "弟弟")
 
+# 追问“有无兄弟”时的口语短答：只在槽位缺失且输入很短时才生效，
+# 避免“没有”“有”这类词在别的句子里被误当成兄弟回答。
+_SHORT_NEG_BROTHER = ("没有", "没", "无", "木有", "冇", "米有", "没得",
+                      "没有哦", "没有呀", "没有啦", "没有哈", "没有啊", "没有的",
+                      "没哦", "没呀", "没啦", "无哦", "无呀", "无啦", "一个都没有")
+_SHORT_POS_BROTHER = ("有", "有的", "有哦", "有呀", "有啦", "有哈", "有啊", "有嘞",
+                      "是有的", "有一个")
+
 
 def _parse_brother(text):
+    if "有没有" in text:
+        return None          # “有没有兄弟”是在提问
     if re.search(r"(吗|呢|么)[？?]?\s*$", text):
         return None          # “有兄弟吗”是在提问，不当成回答
     if any(k in text for k in _NEG_BROTHER):
         return False
     if any(k in text for k in _POS_BROTHER):
+        return True
+    return None
+
+
+def _parse_short_brother(text):
+    """追问后的短回答：「没有」「没」「无」「木有」「有的」「有」等。
+
+    只在 brother 槽位缺失时由 respond() 调用，且限制很短的输入，
+    防止把无关句子里出现的“没有/有”误当成兄弟情况。
+    标点不计入长度：「没有，再想想」也算有效回答。
+    """
+    if not text:
+        return None
+    stripped = re.sub(r"[，。！？、,.!?~～\s]+", "", text)
+    if not stripped or len(stripped) > 8:
+        return None
+    if "有没有" in stripped or re.search(r"(吗|呢|么)[？?]?\s*$", stripped):
+        return None
+    if any(k in stripped for k in _SHORT_NEG_BROTHER):
+        return False
+    if any(k in stripped for k in _SHORT_POS_BROTHER):
         return True
     return None
 
@@ -407,7 +438,8 @@ def _ask_text(slots, today, age_candidates=None):
             return (f"按 {today.year} 年倒推，这个年龄可能属{names}（取决于生日是否已过、"
                     f"按周岁还是虚岁）。为免算错，女方属相到底是哪一个？")
         return "女方属相是什么？比如「属兔」「属龙」。"
-    return "最后一个信息：女方家里有兄弟吗？周堂图的回避表会因此不同。"
+    return ("最后一个信息：女方家里有兄弟吗？周堂图的回避表会因此不同。"
+            "可直接回复「有」或「没有」。")
 
 
 def _quick_for(slots, today):
@@ -417,7 +449,7 @@ def _quick_for(slots, today):
     if missing == "zodiac":
         return list(ZODIACS)
     if missing == "brother":
-        return ["有兄弟", "无兄弟"]
+        return ["没有", "有兄弟", "无兄弟"]
     return ["解释一下吉日规则", "重新测算"]
 
 
@@ -602,6 +634,9 @@ class ChatEngine:
         if zodiac_name:
             updated["zodiac"] = zodiac_name
         brother = _parse_brother(text)
+        if brother is None and "brother" not in updated:
+            # 刚追问完“有无兄弟”，接受「没有」「有的」这类口语短答
+            brother = _parse_short_brother(text)
         if brother is not None:
             updated["brother"] = brother
 

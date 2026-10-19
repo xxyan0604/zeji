@@ -240,6 +240,33 @@ class ChatKbTest(unittest.TestCase):
         reply = engine.respond("今天晚上吃什么好")["reply"]
         self.assertIn("婚期", reply)
 
+    def test_builtin_terms_answer_even_if_kb_file_is_old(self):
+        """知识库文件是旧版本写的（有条目但不含目标术语）时，内置术语仍要兜底。"""
+        kb.save(self.path, {"version": 1, "updated": None, "entries": [
+            {"id": "old-1", "title": "旧条目A", "text": "随便的内容"},
+            {"id": "old-2", "title": "旧条目B", "text": "另一条内容"},
+        ]})
+        engine = chat.ChatEngine(today=date(2026, 10, 19), kb_path=self.path)
+        reply = engine.respond(
+            "亥不嫁娶是什么意思", {"year": 2027, "zodiac": "蛇", "brother": False})["reply"]
+        self.assertIn("亥不嫁娶", reply)
+        self.assertIn("地支为亥", reply)
+
+    def test_kb_file_entry_overrides_builtin(self):
+        """同名条目以知识库文件为准（管理员可以改内置术语的文案）。"""
+        kb.save(self.path, {"version": 1, "updated": None, "entries": [
+            make_entry("亥不嫁娶", "自定义覆盖文本。", ["亥日"]),
+        ]})
+        engine = chat.ChatEngine(today=date(2026, 10, 19), kb_path=self.path)
+        reply = engine.respond("亥不嫁娶是什么意思")["reply"]
+        self.assertIn("自定义覆盖文本", reply)
+        self.assertNotIn("本工具把日支为亥", reply)
+
+    def test_builtin_titles_exposed(self):
+        titles = chat.builtin_titles()
+        self.assertIn("亥不嫁娶", titles)
+        self.assertTrue(chat.builtin_entries())
+
 
 if __name__ == "__main__":
     unittest.main()

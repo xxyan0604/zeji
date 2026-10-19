@@ -453,8 +453,18 @@ def _quick_for(slots, today):
     return ["解释一下吉日规则", "重新测算"]
 
 
+def builtin_entries():
+    """内置术语条目（供管理台「恢复内置术语」写回文件使用）。"""
+    return _builtin_entries()
+
+
+def builtin_titles():
+    """内置术语的标题集合。管理台用它判断哪些条目不可删除。"""
+    return {item.get("title") for item in _TERMS if item.get("title")}
+
+
 def _builtin_entries():
-    """内置术语（知识库文件缺失时的兜底，也用于首次生成 kb.json）。"""
+    """内置术语（底库：始终参与问答，也用于首次生成 kb.json）。"""
     out = []
     for item in _TERMS:
         entry = kb.normalize_entry(
@@ -583,15 +593,26 @@ class ChatEngine:
         return bool(self.llm) and bool(getattr(self.llm, "enabled", False))
 
     def _kb_entries(self):
-        """知识库条目；文件为空或读取失败时回退内置术语。"""
+        """知识库条目 = 知识库文件 + 内置术语底库。
+
+        内置术语始终参与（按标题去重，文件里的同名条目优先）：
+        这样即使知识库文件是旧版本写出来的、条目被改坏或缺失，
+        「亥不嫁娶是什么」这类基础释义也永远答得上来。
+        """
+        file_entries = []
         if self.kb_path:
             try:
-                entries = kb.load(self.kb_path).get("entries") or []
+                file_entries = [e for e in (kb.load(self.kb_path).get("entries") or [])
+                                if isinstance(e, dict) and e.get("title")]
             except Exception:
-                entries = []
-            if entries:
-                return entries
-        return _builtin_entries()
+                file_entries = []
+        if not file_entries:
+            return _builtin_entries()
+
+        known = {str(e["title"]).strip() for e in file_entries}
+        merged = list(file_entries)
+        merged += [e for e in _builtin_entries() if str(e.get("title")).strip() not in known]
+        return merged
 
     def respond(self, message="", slots=None):
         self.last_meta = {}

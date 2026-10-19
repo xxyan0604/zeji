@@ -54,5 +54,47 @@ class PdfAuthTest(unittest.TestCase):
         self.assertNotIn("pdf", r.get_json()["result"])
 
 
+class KbAdminTest(unittest.TestCase):
+    """知识库管理接口：内置术语不可删除，可恢复。"""
+
+    def setUp(self):
+        self._llm = webapp.LLM
+        webapp.LLM = None
+        self.client = webapp.app.test_client()
+        self.client.post("/api/login", json={"password": webapp.ACCESS_PASSWORD})
+
+    def tearDown(self):
+        webapp.LLM = self._llm
+
+    def _find(self, title):
+        entries = self.client.get("/api/admin/kb").get_json()["entries"]
+        return next((e for e in entries if e["title"] == title), None)
+
+    def test_list_exposes_builtin_titles(self):
+        builtin = self.client.get("/api/admin/kb").get_json()["builtin"]
+        self.assertIn("亥不嫁娶", builtin)
+
+    def test_builtin_entry_cannot_be_deleted(self):
+        entry = self._find("亥不嫁娶")
+        self.assertIsNotNone(entry)
+        r = self.client.delete("/api/admin/kb/" + entry["id"])
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("不可删除", r.get_json()["error"])
+
+    def test_custom_entry_can_be_deleted(self):
+        self.client.post("/api/admin/kb",
+                         json={"title": "临时测试条目", "aliases": [], "text": "临时"})
+        entry = self._find("临时测试条目")
+        self.assertIsNotNone(entry)
+        r = self.client.delete("/api/admin/kb/" + entry["id"])
+        self.assertEqual(r.status_code, 200)
+
+    def test_restore_builtin_is_idempotent(self):
+        r1 = self.client.post("/api/admin/kb/restore-builtin")
+        self.assertEqual(r1.status_code, 200)
+        r2 = self.client.post("/api/admin/kb/restore-builtin")
+        self.assertEqual(r2.get_json()["added"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

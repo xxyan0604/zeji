@@ -66,6 +66,9 @@
   .aliases{margin:6px 0 0;display:flex;flex-wrap:wrap;gap:5px}
   .alias{font-size:11.5px;color:var(--ink-soft);background:#EEF3F8;border-radius:20px;
     padding:2px 9px}
+  .badge{margin-left:6px;font-size:11px;font-weight:400;color:var(--green);
+    background:rgba(46,110,82,.10);border:1px solid rgba(46,110,82,.28);
+    border-radius:20px;padding:1px 7px;vertical-align:middle}
   .item-text{margin:8px 0 0;font-size:13.5px;color:var(--text);white-space:pre-wrap;
     word-break:break-word}
   .item-meta{margin:8px 0 0;font-size:11.5px;color:var(--muted);
@@ -120,6 +123,7 @@
     <div class="toolbar">
       <input type="search" id="q" placeholder="搜索标题 / 别名 / 正文">
       <button class="btn" id="new-btn">新增条目</button>
+      <button class="btn ghost" id="restore-btn" title="把缺失或改坏的内置术语写回知识库文件">恢复内置术语</button>
       <a class="btn ghost" href="/api/admin/kb/export">导出 md</a>
     </div>
     <div id="list"><div class="empty">加载中…</div></div>
@@ -185,6 +189,7 @@ const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g,
 let ENTRIES = [];
 let EDIT_ID = null;
 let LIMITS = {};
+let BUILTIN = [];      // 内置术语标题（不可删除）
 
 function toast(msg){
   const el = $("toast");
@@ -231,10 +236,13 @@ function render(){
   $("list").innerHTML = rows.map((e) => `
     <div class="item" data-id="${esc(e.id)}">
       <div class="item-head">
-        <div class="item-title">${esc(e.title)}</div>
+        <div class="item-title">${esc(e.title)}${
+          BUILTIN.includes(e.title) ? '<span class="badge">内置</span>' : ""}</div>
         <div class="item-ops">
           <button class="btn ghost small" data-act="edit">编辑</button>
-          <button class="btn ghost small" data-act="del">删除</button>
+          ${BUILTIN.includes(e.title)
+            ? '<button class="btn ghost small" data-act="del-note" title="内置术语是基础释义底库，不能删除，可以编辑">不可删除</button>'
+            : '<button class="btn ghost small" data-act="del">删除</button>'}
         </div>
       </div>
       ${(e.aliases || []).length
@@ -253,6 +261,7 @@ async function load(){
     const d = await api("/api/admin/kb");
     ENTRIES = d.entries || [];
     LIMITS = d.limits || {};
+    BUILTIN = d.builtin || [];
     renderStats(d.info || {});
     render();
   }catch(e){
@@ -272,6 +281,10 @@ $("list").addEventListener("click", async (ev) => {
   const entry = ENTRIES.find((x) => x.id === id);
   if (!entry) return;
 
+  if (btn.dataset.act === "del-note"){
+    toast("内置术语是基础释义底库，不能删除；可以点「编辑」改内容");
+    return;
+  }
   if (btn.dataset.act === "edit") openDlg(entry);
   if (btn.dataset.act === "del"){
     if (!confirm(`确定删除「${entry.title}」？删除后对话里将不再引用这条内容。`)) return;
@@ -296,6 +309,16 @@ function openDlg(entry){
 
 $("new-btn").onclick = () => openDlg(null);
 $("q").oninput = render;
+
+$("restore-btn").onclick = async () => {
+  if (!confirm("将把缺失或改坏的内置术语写回知识库文件（同名条目恢复默认文本），继续？")) return;
+  try{
+    const d = await api("/api/admin/kb/restore-builtin", { method: "POST" });
+    ENTRIES = d.entries || [];
+    render();
+    toast(d.added ? `已恢复 ${d.added} 条内置术语` : "内置术语齐全，无需恢复");
+  }catch(e){ toast(e.message); }
+};
 
 $("dlg-save").onclick = async (ev) => {
   ev.preventDefault();

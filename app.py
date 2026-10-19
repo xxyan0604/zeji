@@ -364,6 +364,7 @@ def api_kb_list():
         "entries": data["entries"],
         "updated": data.get("updated"),
         "info": kb_store.describe(KB_FILE, data),
+        "builtin": sorted(chat_engine.builtin_titles()),
         "limits": {
             "title": kb_store.MAX_TITLE,
             "text": kb_store.MAX_TEXT,
@@ -403,12 +404,35 @@ def api_kb_update(entry_id):
 @login_required
 def api_kb_delete(entry_id):
     data = kb_store.load(KB_FILE)
+    target = next((e for e in data["entries"] if e.get("id") == entry_id), None)
+    if target and target.get("title") in chat_engine.builtin_titles():
+        return jsonify({"error": "内置术语不可删除（它是基础释义的底库），可以编辑内容"}), 400
     data, removed = kb_store.delete(data, entry_id)
     if not removed:
         return jsonify({"error": "条目不存在"}), 404
     kb_store.save(KB_FILE, data)
     g._log.update({"event": "kb", "action": "delete", "id": entry_id})
     return jsonify({"ok": True, "entries": data["entries"]})
+
+
+@app.post("/api/admin/kb/restore-builtin")
+@login_required
+def api_kb_restore_builtin():
+    """把缺失 / 被改坏的内置术语写回知识库文件（同名条目会恢复默认文本）。"""
+    data = kb_store.load(KB_FILE)
+    entries = [e for e in data.get("entries") or [] if isinstance(e, dict)]
+    known = {str(e.get("title") or "").strip() for e in entries}
+    added = 0
+    for entry in chat_engine.builtin_entries():
+        title = str(entry.get("title") or "").strip()
+        if title not in known:
+            entries.append(entry)
+            known.add(title)
+            added += 1
+    data["entries"] = entries[:kb_store.MAX_ENTRIES]
+    kb_store.save(KB_FILE, data)
+    g._log.update({"event": "kb", "action": "restore-builtin", "added": added})
+    return jsonify({"ok": True, "added": added, "entries": data["entries"]})
 
 
 @app.post("/api/admin/kb/import")

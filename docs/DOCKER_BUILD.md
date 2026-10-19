@@ -35,13 +35,17 @@
 | `config.example.ini` | 配置模板，没有 `config.ini` 时作为兜底 |
 | `requirements.txt` | 依赖清单，单独一层以便缓存 |
 
-### 镜像内另外需要安装的东西
+### 镜像内另外需要的东西（已全部内置在 vendor/，构建不再联网装包）
 
 | 内容 | 说明 |
 |---|---|
-| 中文字体 `fonts-wqy-zenhei` + `fonts-arphic-uming` | **PDF 必需**。对应 `src/pdf.py` 里的 `/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc` 和 `/usr/share/fonts/truetype/arphic/uming.ttc`。缺了会报「未找到系统中文字体」 |
-| `tzdata` | 时区，影响日志时间戳 |
-| Python 依赖 | reportlab / tyme4py / openpyxl / flask / gunicorn，全是纯 Python，无需编译工具链 |
+| 中文字体 `wqy-zenhei.ttc` + `uming.ttc` | **PDF 必需**。从 Debian 官方 deb 包提取的原始文件，构建时 COPY 到 `/usr/share/fonts/truetype/{wqy,arphic}/`，路径与 `src/pdf.py` 字体链一致。reportlab 按路径直读，不需要 fontconfig |
+| 时区文件 `Asia-Shanghai` | `TZ=Asia/Shanghai` 所需 zoneinfo，同样 COPY 内置 |
+| Python 依赖 wheels（14 个，约 11MB） | linux x86_64 / CPython 3.12 平台包 + 纯 Python 包，`pip install --no-index --find-links=wheels` **完全离线安装**。tyme4py 只有 sdist，已本地编成通用 wheel |
+
+> 历史包袱说明：曾用 `apt-get install fonts-wqy-zenhei fonts-arphic-uming` 安装字体，
+> 在网络受限的服务器上反复卡死（DNS 解析失败 / apt 无限等待 / 镜像源回退也失败）。
+> 现在构建期唯一的外部依赖只剩**基础镜像本身**（`python:3.12-slim-bookworm`，拉取一次后即缓存）。
 
 ---
 
@@ -78,54 +82,43 @@
 ```bash
 cd 项目根目录
 
-# 常规（官方源不通会自动回退国内镜像，无需干预）
+# 常规——字体与依赖已内置 vendor/，除基础镜像外不联网
 docker build -t zeji:latest .
-
-# 明确指定 apt / pip 镜像（网络差时更快更稳）
-docker build --build-arg APT_MIRROR=mirrors.aliyun.com \
-             --build-arg PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
-             -t zeji:latest .
 
 # 带上构建信息（可选）
 docker build --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
              --build-arg VCS_REF="$(git rev-parse --short HEAD)" -t zeji:latest .
 ```
 
-**关于网络（这一步是唯一联网下载系统包的地方）**
+**构建期网络说明**
 
-| 现象 | 原因 | 处理 |
-|---|---|---|
-| 日志出现 `Temporary failure resolving 'deb.debian.org'` | **容器 DNS 解析失败**（不是镜像源问题）——换任何镜像域名都一样解析不到 | 见下方「容器 DNS 不通」 |
-| `apt-get update` 明明打满了 `Ign/Err/W:` 却继续往下走 | apt 的"假成功"：索引没拉到但只给 W: 警告、返回 0，最后 install 才报 `Unable to locate package`。Dockerfile 已改为同时检查退出码与日志，识别后会自动走镜像回退 | 无需处理，已内置 |
-| `所有 apt 源均不可用` | 出网被完全限制 / DNS 异常 | 按报错里给出的 a/b/c 三步排查 |
-| `pip` 下载卡住 | PyPI 慢 | 传 `--build-arg PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple` |
+| 需要联网的环节 | 说明 |
+|---|---|
+| 拉取基础镜像 `python:3.12-slim-bookworm` | 仅首次。之后有本地缓存（`FROM` 步骤显示 CACHED） |
+| apt | **已彻底移除**。字体/时区改为 COPY 内置 |
+| pip | **默认离线**（`--no-index --find-links=wheels`）。仅当 vendor/wheels 缺失时才走在线，可传 `--build-arg PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple` 加速 |
 
-**容器 DNS 不通（国内服务器最常见）**
-
-构建容器里解析不了任何域名时，Dockerfile 会自动把 `/etc/resolv.conf` 改成公共 DNS（223.5.5.5 / 114.114.114.114）再继续，多数情况能直接救回来。若仍失败，按顺序排查：
-
-```bash
-# 1) 先确认容器到底能不能解析域名
-docker run --rm python:3.12-slim-bookworm \
-  python -c "import socket;print(socket.gethostbyname('mirrors.aliyun.com'))"
-
-# 2) 失败 → 给 docker daemon 配置公共 DNS（根本修复）
-#    写入 /etc/docker/daemon.json（没有就新建）：
-#      {"dns": ["223.5.5.5", "114.114.114.114", "8.8.8.8"]}
-systemctl restart docker
-
-# 3) 或者临时用宿主机网络构建（Linux 服务器）
-docker build --network=host -t zeji:latest .
-```
-
-回退顺序内置为：`mirrors.aliyun.com` → `mirrors.tencent.com` → `mirrors.163.com` → `mirrors.tuna.tsinghua.edu.cn`。
+也就是说：**只要基础镜像在本地缓存过，断网也能构建成功。**
 
 构建完成后确认镜像：
 
 ```bash
 docker images zeji
-# 期望约 250–350 MB（主要是 Python 基础镜像 + 中文字体）
+# 期望约 280–400 MB（Python 基础镜像 + 内置字体 36MB + 依赖）
 ```
+
+### 离线资源维护（vendor/，约 48MB，不入 git）
+
+`vendor/` 被 `.gitignore` 排除。换机器、升级依赖或字体时重新生成：
+
+```bash
+python scripts/update_vendor.py            # 重建全部（字体 + wheels）
+python scripts/update_vendor.py --wheels   # 只更新依赖 wheels
+```
+
+脚本会自动下载 Debian bookworm 官方字体包并提取 `.ttc`、下载 Linux 平台 wheels
+（tyme4py 只有源码包，脚本会本地编成通用 wheel），最后做一次**离线解析自检**——
+全部依赖必须能在 wheels 目录里闭环，否则报错。
 
 ---
 
@@ -200,10 +193,9 @@ curl http://127.0.0.1:8000/api/health
 
 | 现象 | 原因 / 处理 |
 |---|---|
-| `未找到系统中文字体` | 字体包没装上。确认 Dockerfile 里 `fonts-wqy-zenhei`、`fonts-arphic-uming` 安装成功；国内网络用 `--build-arg APT_MIRROR=mirrors.aliyun.com` |
-| `apt-get update` 超时（exit 100） | 同上，换 apt 镜像源。现在会先超时后自动回退，不会无限卡住 |
-| `Unable to locate package fonts-wqy-zenhei` | 容器 DNS 或出网不通导致索引没拉到（apt 会"假成功"）。Dockerfile 已能识别并自动切镜像；仍失败说明容器完全无法解析域名，见上一节「容器 DNS 不通」 |
-| 构建卡住不动，最后报 `Canceled: context canceled` | 是自己按了 Ctrl+C。根因是 apt/pip 拉不动，见上一节「关于网络」 |
+| 构建在 `FROM python:3.12-slim-bookworm` 卡住 | 唯一需要联网的环节（拉基础镜像）。等它完成，或在有网的机器 `docker pull` 后 `docker save/load` 搬过来；也可配镜像加速器 |
+| `COPY vendor/... 失败: file not found` | 构建目录里没有 vendor/（比如直接从 git clone，vendor 不入库）。运行 `python scripts/update_vendor.py` 重建，或使用 dist 打包的完整源码包 |
+| `未找到系统中文字体`（运行期） | 内置字体缺失，理论上不会发生（构建时已 `ls` 验证）。若发生，检查 vendor/fonts 是否完整 |
 | 登录后随机被踢回登录页 | 启动命令缺 `--preload`，两个 worker 各生成了一份密钥。Dockerfile 已带，勿删 |
 | 聊天很卡 / 第二个请求排队 | 已改用 gthread（2 worker × 4 线程）。若仍不够，把 `--threads` 调大 |
 | 整年 PDF 下载超时 | `--timeout 120` 已放宽；生成整年 13 页本身要几秒 |

@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#26425F">
+<title>对话择吉 · 结婚吉日测算</title>
+<style>
+  :root{
+    --paper:#FCFAF5; --ink:#26425F; --ink-soft:#4A6E93; --gold:#C29B3C;
+    --soft:#E8DDBB; --red:#8C3A32; --green:#2E6E52;
+    --text:#2E3A45; --muted:#98A2AC; --line:#E3E7EC; --card:#FFFFFF;
+    --grid:#DCE2E8; --row-alt:#F7F8FA;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{
+    margin:0;background:var(--paper);color:var(--text);
+    font-family:"Microsoft YaHei","PingFang SC","Hiragino Sans GB","Source Han Sans SC",sans-serif;
+    font-size:15px;line-height:1.6;
+    display:flex;flex-direction:column;height:100dvh;
+  }
+  header{
+    flex:0 0 auto;position:relative;
+    background:linear-gradient(135deg,#26425F,#31597E);color:#fff;
+    padding:16px 16px 14px;text-align:center;
+  }
+  header h1{margin:0;font-size:18px;letter-spacing:2px;font-weight:700}
+  header p{margin:4px 0 0;font-size:12px;color:#C7D6E4;letter-spacing:.5px}
+  header .back{
+    position:absolute;left:12px;top:50%;transform:translateY(-50%);
+    color:#DCE9F5;text-decoration:none;font-size:12.5px;padding:6px 8px;
+    border:1px solid rgba(255,255,255,.28);border-radius:8px;
+  }
+
+  main{
+    flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;
+    padding:14px 12px 6px;width:100%;max-width:820px;margin:0 auto;
+  }
+  .notice{
+    text-align:center;font-size:11.5px;color:var(--muted);
+    margin:0 0 14px;letter-spacing:.3px;
+  }
+
+  .row{display:flex;gap:8px;margin-bottom:14px;align-items:flex-start}
+  .row.user{flex-direction:row-reverse}
+  .avatar{
+    flex:0 0 30px;width:30px;height:30px;border-radius:50%;
+    display:flex;align-items:center;justify-content:center;
+    font-size:12.5px;font-weight:600;color:#fff;background:var(--ink);
+    box-shadow:0 1px 3px rgba(38,66,95,.18);
+  }
+  .row.user .avatar{background:var(--red)}
+  .body{display:flex;flex-direction:column;gap:8px;align-items:flex-start;max-width:86%}
+  .row.user .body{align-items:flex-end}
+  .bubble{
+    padding:10px 13px;border-radius:14px;background:var(--card);
+    border:1px solid var(--line);font-size:14.5px;line-height:1.7;
+    white-space:pre-wrap;word-break:break-word;
+    box-shadow:0 1px 3px rgba(38,66,95,.05);
+    border-top-left-radius:4px;
+  }
+  .row.user .bubble{
+    background:var(--ink);color:#fff;border-color:var(--ink);
+    border-top-left-radius:14px;border-top-right-radius:4px;
+  }
+  .bubble.error{background:#FBEDEB;color:#B23A2F;border-color:#F0D5D1}
+  .bubble.typing{padding:12px 14px}
+  .dots{display:inline-flex;gap:4px;align-items:center}
+  .dots i{width:6px;height:6px;border-radius:50%;background:var(--ink-soft);animation:bounce 1s infinite}
+  .dots i:nth-child(2){animation-delay:.15s}
+  .dots i:nth-child(3){animation-delay:.3s}
+  @keyframes bounce{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-4px);opacity:1}}
+
+  /* ---------- 结果卡片 ---------- */
+  .result-card{
+    width:100%;min-width:0;background:var(--card);border:1px solid var(--line);
+    border-radius:12px;overflow:hidden;font-size:13.5px;
+    box-shadow:0 2px 8px rgba(38,66,95,.06);
+  }
+  .rc-head{
+    display:flex;align-items:center;justify-content:space-between;gap:8px;
+    background:#FFFDF7;border-bottom:1px solid var(--soft);padding:11px 13px;
+  }
+  .rc-head strong{color:var(--ink);font-size:14.5px;letter-spacing:.3px}
+  .tag{font-size:11px;color:var(--gold);border:1px solid var(--soft);padding:1px 7px;border-radius:99px;white-space:nowrap}
+  .meta{display:grid;gap:1px;padding:10px 13px}
+  .meta div{display:flex;gap:8px;line-height:1.75}
+  .meta span{flex:0 0 58px;color:var(--muted);font-size:12.5px}
+  .meta b{font-weight:500;color:var(--text);word-break:break-word}
+
+  .month{border-top:1px dashed var(--line);padding:10px 13px}
+  .m-head{display:flex;align-items:baseline;gap:8px;margin-bottom:8px;color:var(--green);font-weight:700}
+  .m-head em{font-style:normal;font-size:11.5px;color:var(--muted);font-weight:400}
+  .days{display:flex;flex-wrap:wrap;gap:7px}
+  .day{
+    display:flex;flex-direction:column;align-items:center;gap:1px;
+    border:1px solid var(--grid);background:#FDFDFB;border-radius:9px;
+    padding:5px 10px 4px;font-family:inherit;color:var(--text);
+    font-size:14px;cursor:pointer;transition:.15s;
+  }
+  .day small{font-size:10px;color:var(--muted);line-height:1.3}
+  .day:hover,.day:active{border-color:var(--red);color:var(--red);background:#FFF8F7}
+  .empty-month{font-size:12.5px;color:var(--muted);padding:2px 0}
+
+  details{margin-top:9px}
+  summary{font-size:12.5px;color:var(--ink-soft);cursor:pointer;outline:none}
+  .table-wrap{overflow-x:auto;margin-top:7px;border-radius:7px;border:1px solid var(--grid)}
+  table{border-collapse:collapse;width:100%;min-width:420px;font-size:11.5px}
+  th{background:#F4F1E8;color:var(--ink);font-weight:600;padding:5px 4px;border:1px solid var(--grid);white-space:nowrap}
+  td{padding:5px 4px;text-align:center;border:1px solid var(--grid);white-space:nowrap}
+  tbody tr:nth-child(even){background:var(--row-alt)}
+  td:first-child{font-weight:600;color:var(--ink)}
+
+  .actions{display:flex;gap:8px;padding:11px 13px;border-top:1px solid var(--line);background:#FCFCFA}
+  .actions a{
+    flex:1;text-align:center;text-decoration:none;padding:10px 8px;
+    border-radius:9px;font-size:13.5px;font-weight:600;
+  }
+  .actions .primary{background:var(--green);color:#fff;box-shadow:0 2px 6px rgba(46,110,82,.18)}
+  .actions .ghost{border:1px solid var(--grid);color:var(--ink);background:#fff}
+  .disc{padding:0 13px 11px;margin:0;font-size:11px;color:var(--muted);line-height:1.5}
+
+  /* ---------- 输入区 ---------- */
+  .composer{
+    flex:0 0 auto;width:100%;max-width:820px;margin:0 auto;
+    padding:6px 12px calc(10px + env(safe-area-inset-bottom));
+    background:linear-gradient(rgba(252,250,245,0),var(--paper) 22%);
+    border-top:1px solid var(--line);
+  }
+  .quick{display:flex;flex-wrap:wrap;gap:7px;padding:0 0 8px;max-height:104px;overflow-y:auto}
+  .quick:empty{display:none}
+  .qchip{
+    border:1px solid var(--grid);background:#fff;color:var(--ink-soft);
+    padding:5px 11px;border-radius:99px;font-size:12.5px;font-family:inherit;
+    cursor:pointer;transition:.15s;white-space:nowrap;
+  }
+  .qchip:hover,.qchip:active{background:#FFF8F7;border-color:var(--red);color:var(--red)}
+  .input-row{display:flex;gap:8px;align-items:flex-end}
+  textarea{
+    flex:1;min-width:0;resize:none;border:1px solid var(--grid);border-radius:12px;
+    padding:11px 12px;font-size:16px;line-height:1.4;max-height:120px;
+    font-family:inherit;background:#fff;color:var(--text);outline:none;
+  }
+  textarea:focus{border-color:var(--ink-soft);box-shadow:0 0 0 3px rgba(74,110,147,.12)}
+  #send{
+    flex:0 0 64px;height:44px;border:none;border-radius:12px;background:var(--red);
+    color:#fff;font-size:15px;font-weight:600;font-family:inherit;cursor:pointer;
+    box-shadow:0 3px 9px rgba(140,58,50,.22);
+  }
+  #send:disabled{opacity:.5;cursor:not-allowed}
+  #send:active{transform:translateY(1px)}
+
+  @media (min-width:720px){
+    header{padding:20px 16px 18px}
+    header h1{font-size:20px}
+    .body{max-width:78%}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <a class="back" href="/">← 表单</a>
+  <h1>对话择吉</h1>
+  <p>说人话就行，日子由规则逐日算</p>
+</header>
+
+<main id="chat" role="log" aria-live="polite">
+  <p class="notice">所有日期均为农历 · 传统民俗参考，不构成决策建议</p>
+</main>
+
+<div class="composer">
+  <div class="quick" id="quick"></div>
+  <div class="input-row">
+    <textarea id="msg" rows="1" placeholder="例如：2027年结婚，女朋友属兔，没有兄弟"
+              autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+    <button id="send" type="button">发送</button>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const chat = $("chat"), quickBox = $("quick"), input = $("msg"), sendBtn = $("send");
+
+let slots = {};
+let busy = false;
+
+function esc(s){
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function scrollDown(){
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function addRow(who, text, cls){
+  const row = document.createElement("div");
+  row.className = "row " + who;
+
+  const avatar = document.createElement("div");
+  avatar.className = "avatar";
+  avatar.textContent = who === "user" ? "我" : "吉";
+
+  const body = document.createElement("div");
+  body.className = "body";
+
+  const bubble = document.createElement("div");
+  bubble.className = "bubble" + (cls ? " " + cls : "");
+  bubble.textContent = text || "";
+
+  body.appendChild(bubble);
+  row.append(avatar, body);
+  chat.appendChild(row);
+  scrollDown();
+  return { row, body, bubble };
+}
+
+function addTyping(){
+  const { row, bubble } = addRow("bot", "");
+  bubble.classList.add("typing");
+  bubble.innerHTML = '<span class="dots"><i></i><i></i><i></i></span>';
+  return row;
+}
+
+function renderQuick(items){
+  quickBox.innerHTML = "";
+  (items || []).slice(0, 16).forEach((label) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "qchip";
+    btn.textContent = label;
+    btn.addEventListener("click", () => ask(label));
+    quickBox.appendChild(btn);
+  });
+}
+
+function renderResult(r){
+  const card = document.createElement("div");
+  card.className = "result-card";
+
+  let h = `<div class="rc-head">
+      <strong>${esc(r.year)} 年 · 属${esc(r.zodiac)} · ${r.brother ? "有兄弟" : "无兄弟"}</strong>
+      <span class="tag">农历</span>
+    </div>`;
+
+  h += `<div class="meta">
+      <div><span>大利月</span><b>${r.months.map((m) => esc(m.month_name)).join("、")}</b></div>
+      <div><span>忌三相</span><b>${(r.clash || []).map(esc).join("、")}</b></div>
+      <div><span>上下车</span><b>面向${esc(r.car)}</b></div>
+      <div><span>安床</span><b>${esc(r.room)} · ${esc(r.sit)}</b></div>
+    </div>`;
+
+  (r.months || []).forEach((m) => {
+    h += `<div class="month">
+        <div class="m-head">${esc(m.month_name)}
+          <em>${esc(m.day_count)} 天 · ${m.auspicious.length} 个吉日</em>
+        </div>`;
+
+    if (m.auspicious.length) {
+      h += '<div class="days">';
+      m.auspicious.forEach((row) => {
+        h += `<button type="button" class="day" data-day="${esc(row["日期"])}">
+            <span>${esc(row["日期"])}</span>
+            <small>${esc(row["黄黑道"])}</small>
+          </button>`;
+      });
+      h += "</div>";
+
+      h += `<details><summary>查看${esc(m.month_name)}吉日明细</summary>
+          <div class="table-wrap"><table>
+            <thead><tr><th>日期</th><th>干支历</th><th>周堂图</th><th>金符经</th><th>黄黑道</th></tr></thead>
+            <tbody>`;
+      m.auspicious.forEach((row) => {
+        h += `<tr>
+            <td>${esc(row["日期"])}</td>
+            <td>${esc(row["干支历"])}</td>
+            <td>${esc(row["周堂图"])}</td>
+            <td>${esc(row["金符经"])}</td>
+            <td>${esc(row["黄黑道"])}</td>
+          </tr>`;
+      });
+      h += "</tbody></table></div></details>";
+    } else {
+      h += '<div class="empty-month">本月没有同时满足七条规则的日期。</div>';
+    }
+    h += "</div>";
+  });
+
+  h += `<div class="actions">
+      <a class="primary" href="${esc(r.pdf)}" download>下载 PDF</a>
+      <a class="ghost" href="${esc(r.detail)}" target="_blank" rel="noopener">完整表格</a>
+    </div>
+    <p class="disc">以上为传统民俗参考，不构成决策建议。所有日期均为农历。</p>`;
+
+  card.innerHTML = h;
+  card.addEventListener("click", (e) => {
+    const btn = e.target.closest(".day");
+    if (btn) ask(btn.dataset.day + "为什么是吉日");
+  });
+  return card;
+}
+
+async function ask(message, opts){
+  opts = opts || {};
+  if (busy) return;
+
+  busy = true;
+  sendBtn.disabled = true;
+  quickBox.innerHTML = "";
+
+  if (!opts.silent) addRow("user", message);
+  const typing = addTyping();
+
+  try {
+    const resp = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: message, slots: slots }),
+    });
+    let data = {};
+    try { data = await resp.json(); } catch (e) { data = {}; }
+    if (!resp.ok) throw new Error(data.error || ("请求失败（" + resp.status + "）"));
+
+    typing.remove();
+    slots = data.slots || {};
+
+    const { body, bubble } = addRow("bot", data.reply || "（无回复）");
+    if (data.result) body.appendChild(renderResult(data.result));
+    renderQuick(data.quick_replies);
+    scrollDown();
+  } catch (err) {
+    typing.remove();
+    addRow("bot", err.message || "出错了，请稍后再试", "error");
+    renderQuick(["重新开始"]);
+  } finally {
+    busy = false;
+    sendBtn.disabled = false;
+    if (window.innerWidth > 720) input.focus();
+  }
+}
+
+function submit(){
+  const text = input.value.trim();
+  if (!text || busy) return;
+  input.value = "";
+  input.style.height = "auto";
+  ask(text);
+}
+
+function autosize(){
+  input.style.height = "auto";
+  input.style.height = Math.min(input.scrollHeight, 120) + "px";
+}
+
+input.addEventListener("input", autosize);
+input.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    submit();
+  }
+});
+sendBtn.addEventListener("click", submit);
+
+// 首次进入：支持 ?q= 深链直接开始对话，否则拉取欢迎语与第一问
+const firstQuestion = new URLSearchParams(location.search).get("q");
+if (firstQuestion) {
+  ask(firstQuestion);
+} else {
+  ask("", { silent: true });
+}
+</script>
+</body>
+</html>

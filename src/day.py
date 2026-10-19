@@ -145,7 +145,7 @@ def _split_sixty(sixty_str):
 
 
 def _build_day(year, month, day_num, day_count, brother):
-    """构造单日信息，返回 (行数据, 是否吉日)。"""
+    """构造单日信息，返回 (行数据, 是否吉日, 未通过规则列表)。"""
     lunar = LunarDay(year, month, day_num)
     sixty = str(lunar.get_sixty_cycle_day())
     _, month_gz, day_gz = _split_sixty(sixty)
@@ -178,8 +178,44 @@ def _build_day(year, month, day_num, day_count, brother):
         or month_branch != jieqi_month
     )
 
+    # 逐条记录不通过的原因，供解释用；判定逻辑与上面的 bad 完全一致
+    reasons = []
+    if zhoutang_bad:
+        reasons.append(f"周堂图为「{zhoutang}」，需回避")
+    if yanggong == "忌":
+        reasons.append("杨公日")
+    if yueji == "忌":
+        reasons.append("月忌日")
+    if nine_star in NINE_STARS_XIONG:
+        reasons.append(f"金符经为「{nine_star}」")
+    if jianxing in JIANXING_XIONG:
+        reasons.append(f"黄黑道为「{jianxing}」")
+    if hai == HAI_BRANCH:
+        reasons.append("亥日不嫁娶")
+    if month_branch != jieqi_month:
+        reasons.append(f"节气月不符（日支月令「{month_branch}」，应为「{jieqi_month}」）")
+
     row = [lunar.get_name(), sixty, zhoutang, yanggong, yueji, nine_star, jianxing, hai, jieqi_month]
-    return row, not bad
+    return row, not bad, reasons
+
+
+def day_detail(year, month, day_num, brother=False):
+    """单日详情：行数据 + 是否吉日 + 未通过的规则。
+
+    只读封装，判定结果与 month_days() 完全一致。
+    """
+    lunar_month = LunarMonth(year, month)
+    day_count = lunar_month.get_day_count()
+    if not (1 <= day_num <= day_count):
+        raise ValueError(f"日期超出范围：{year}年{month}月共{day_count}天")
+    row, is_good, reasons = _build_day(year, month, day_num, day_count, brother)
+    return {
+        "row": row,
+        "is_good": is_good,
+        "reasons": reasons,
+        "day_count": day_count,
+    }
+
 
 
 def month_days(year, month, brother=False):
@@ -191,7 +227,7 @@ def month_days(year, month, brother=False):
     day_count = lunar_month.get_day_count()
     auspicious, all_rows = [], []
     for day_num in range(1, day_count + 1):
-        row, is_good = _build_day(year, month, day_num, day_count, brother)
+        row, is_good, _ = _build_day(year, month, day_num, day_count, brother)
         all_rows.append(row)
         if is_good:
             auspicious.append(row)

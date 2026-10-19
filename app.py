@@ -31,6 +31,7 @@ from flask import (Flask, abort, jsonify, make_response, redirect, request,
 
 from src import config as appconf
 from src import day, pdf, zodiac
+from src import chat as chat_engine
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
@@ -214,6 +215,12 @@ def page_login():
     return _page("login.html")
 
 
+@app.get("/chat")
+def page_chat():
+    """对话择吉页（公开，无需登录）。"""
+    return _page("chat.html")
+
+
 @app.post("/api/login")
 def api_login():
     data = request.get_json(silent=True) or request.form
@@ -271,6 +278,26 @@ def api_year_pdf(year):
     path = _pdf_path(f"year_{year}")
     _ensure_pdf(path, lambda p: pdf.build_pdf(year, brother=False, output_path=p))
     return _send_pdf(path, f"{year}年择吉历法数据表格.pdf")
+
+
+# ==================== API：对话择吉（公开） ====================
+
+@app.post("/api/chat")
+def api_chat():
+    """无状态对话接口：前端回传 slots，服务端只做解析与计算。"""
+    data = request.get_json(silent=True) or {}
+    message = data.get("message", "")
+    if not isinstance(message, str):
+        abort(400, description="message 必须是字符串")
+    if len(message) > 500:
+        message = message[:500]
+
+    slots = data.get("slots")
+    if slots is not None and not isinstance(slots, dict):
+        abort(400, description="slots 必须是对象")
+
+    # 每次请求新建引擎，保证“明年/今年”按当天日期解析
+    return jsonify(chat_engine.ChatEngine().respond(message, slots or {}))
 
 
 # ==================== API：个人测算（公开 + 私有均可用） ====================

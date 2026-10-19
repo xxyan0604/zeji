@@ -14,8 +14,10 @@
 # 固定小版本，避免 slim 浮动标签日后漂移导致构建结果不一致
 FROM python:3.12-slim-bookworm
 
-# 构建时可选：把 Debian 官方源换成国内镜像（仅在网络确实不通时使用，有供应链风险）
+# 构建时可选：把 Debian 官方源换成指定镜像（留空则先试官方，失败后自动回退国内镜像）
 ARG APT_MIRROR=""
+# 构建时可选：pip 源（国内服务器建议 --build-arg PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple）
+ARG PIP_INDEX_URL=""
 # 仅作为元信息，方便 docker inspect 查看
 ARG BUILD_DATE=""
 ARG VCS_REF=""
@@ -42,26 +44,55 @@ WORKDIR /app
 #   fonts-wqy-zenhei  -> /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc  （黑体，标题/表头）
 #   fonts-arphic-uming-> /usr/share/fonts/truetype/arphic/uming.ttc    （宋体，正文/表格）
 # 这两个路径与 src/pdf.py 里的字体回退链一一对应，不要随意换包名。
+#
+# 网络相关（这步是唯一会联网下载系统包的步骤，之前卡在这里 13 分钟）：
+#   - 所有 apt 操作都带 10s 超时 + 最多重试 2 次，拉不动就快速报错，不再无限等待
+#   - 官方源不通时自动依次回退国内镜像，无需手工传 --build-arg
+#   - 想直接指定源：docker build --build-arg APT_MIRROR=mirrors.aliyun.com -t zeji:latest .
 # ------------------------------------------------------------
 RUN set -eux; \
+    APT_O="-o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 -o Acquire::Retries=2"; \
+    switch_mirror() { \
+        if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
+            sed -i "s|deb.debian.org|$1|g; s|security.debian.org|$1|g" \
+                /etc/apt/sources.list.d/debian.sources; \
+        elif [ -f /etc/apt/sources.list ]; then \
+            sed -i "s|deb.debian.org|$1|g; s|security.debian.org|$1|g" \
+                /etc/apt/sources.list; \
+        else \
+            echo "未找到 apt 源配置文件"; exit 1; \
+        fi; \
+    }; \
     if [ -n "$APT_MIRROR" ]; then \
-        sed -i "s|deb.debian.org|$APT_MIRROR|g; s|security.debian.org|$APT_MIRROR|g" \
-            /etc/apt/sources.list.d/debian.sources 2>/dev/null \
-        || sed -i "s|deb.debian.org|$APT_MIRROR|g; s|security.debian.org|$APT_MIRROR|g" \
-            /etc/apt/sources.list 2>/dev/null \
-        || true; \
-        echo "APT_MIRROR=$APT_MIRROR 已应用"; \
+        switch_mirror "$APT_MIRROR"; \
+        echo "已使用指定镜像源：$APT_MIRROR"; \
     fi; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends --fix-missing \
+    if ! apt-get $APT_O update; then \
+        echo "== 官方 apt 源不可用，自动回退国内镜像 =="; \
+        OK=0; \
+        for M in mirrors.aliyun.com mirrors.tencent.com mirrors.163.com mirrors.tuna.tsinghua.edu.cn; do \
+            echo "-- 尝试 $M --"; \
+            switch_mirror "$M"; \
+            if apt-get $APT_O update; then OK=1; break; fi; \
+        done; \
+        if [ "$OK" != "1" ]; then \
+            echo "错误：所有 apt 源均不可用。请检查服务器出网/DNS，或手工传 --build-arg APT_MIRROR=<可用镜像域名>"; \
+            exit 1; \
+        fi; \
+    fi; \
+    apt-get $APT_O install -y --no-install-recommends \
         fonts-wqy-zenhei \
         fonts-arphic-uming \
         tzdata; \
     rm -rf /var/lib/apt/lists/*
 
 # 先只装依赖，充分利用镜像层缓存（改代码不会重装依赖）
+# pip 同样带超时与重试；国内服务器可传 --build-arg PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+RUN set -eux; \
+    pip install --no-cache-dir --timeout 30 --retries 3 \
+        ${PIP_INDEX_URL:+-i "$PIP_INDEX_URL"} \
+        -r requirements.txt
 
 # ------------------------------------------------------------
 # 应用代码：只复制运行必需的文件，其余靠 .dockerignore 排除

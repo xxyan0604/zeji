@@ -78,16 +78,28 @@
 ```bash
 cd 项目根目录
 
-# 常规
+# 常规（官方源不通会自动回退国内镜像，无需干预）
 docker build -t zeji:latest .
 
-# 国内服务器 apt 超时时
-docker build --build-arg APT_MIRROR=mirrors.aliyun.com -t zeji:latest .
+# 明确指定 apt / pip 镜像（网络差时更快更稳）
+docker build --build-arg APT_MIRROR=mirrors.aliyun.com \
+             --build-arg PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
+             -t zeji:latest .
 
 # 带上构建信息（可选）
 docker build --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
              --build-arg VCS_REF="$(git rev-parse --short HEAD)" -t zeji:latest .
 ```
+
+**关于网络（这一步是唯一联网下载系统包的地方）**
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| 构建卡在 `[3/11] RUN ... apt-get` 十几分钟 | 服务器访问 `deb.debian.org` 慢或被墙，apt 默认无限等待 | 已内置 10s 超时 + 自动回退镜像；重建即可，或显式传 `--build-arg APT_MIRROR=mirrors.aliyun.com` |
+| `所有 apt 源均不可用` | 出网被完全限制 / DNS 异常 | 先 `docker run --rm python:3.12-slim-bookworm sh -c "apt-get update"` 验证出网 |
+| `pip` 下载卡住 | PyPI 慢 | 传 `--build-arg PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple` |
+
+回退顺序内置为：`mirrors.aliyun.com` → `mirrors.tencent.com` → `mirrors.163.com` → `mirrors.tuna.tsinghua.edu.cn`。
 
 构建完成后确认镜像：
 
@@ -170,7 +182,8 @@ curl http://127.0.0.1:8000/api/health
 | 现象 | 原因 / 处理 |
 |---|---|
 | `未找到系统中文字体` | 字体包没装上。确认 Dockerfile 里 `fonts-wqy-zenhei`、`fonts-arphic-uming` 安装成功；国内网络用 `--build-arg APT_MIRROR=mirrors.aliyun.com` |
-| `apt-get update` 超时（exit 100） | 同上，换 apt 镜像源 |
+| `apt-get update` 超时（exit 100） | 同上，换 apt 镜像源。现在会先超时后自动回退，不会无限卡住 |
+| 构建卡住不动，最后报 `Canceled: context canceled` | 是自己按了 Ctrl+C。根因是 apt/pip 拉不动，见上一节「关于网络」 |
 | 登录后随机被踢回登录页 | 启动命令缺 `--preload`，两个 worker 各生成了一份密钥。Dockerfile 已带，勿删 |
 | 聊天很卡 / 第二个请求排队 | 已改用 gthread（2 worker × 4 线程）。若仍不够，把 `--threads` 调大 |
 | 整年 PDF 下载超时 | `--timeout 120` 已放宽；生成整年 13 页本身要几秒 |

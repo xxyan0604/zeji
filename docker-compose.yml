@@ -1,6 +1,11 @@
 services:
   zeji:
-    build: .
+    build:
+      context: .
+      args:
+        # 网络差时取消注释并填镜像域名（也可写在 .env 里：APT_MIRROR=mirrors.aliyun.com）
+        APT_MIRROR: "${APT_MIRROR:-}"
+        PIP_INDEX_URL: "${PIP_INDEX_URL:-}"
     image: zeji:latest
     container_name: zeji
     ports:

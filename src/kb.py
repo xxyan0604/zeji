@@ -54,6 +54,30 @@ def _clean_text(value, limit):
     return text[:limit]
 
 
+# 标题开头的序号前缀：一、/ 12. / （三）/ 第三章 之类。要求序号后必须有分隔符，
+# 避免把「十二建星」「60甲子」这类以数字开头的正常标题误伤。
+_NUMBERING_RE = re.compile(
+    r"^\s*(?:"
+    r"第\s*[0-9〇零一二三四五六七八九十百两]+\s*[章节篇回节讲部分]"  # 第三章 / 第十一节
+    r"|[0-9〇零一二三四五六七八九十百两]{1,4}\s*[、.．，,::：—-]"    # 一、 / 12. / 3，
+    r"|[（(]\s*[0-9〇零一二三四五六七八九十百两]{1,4}\s*[）)]"       # （三） / (12)
+    r")\s*")
+
+
+def clean_title(title):
+    """剥掉标题开头的序号前缀：「二、黄黑道日」→「黄黑道日」。
+
+    书籍/文档常见「## 二、黄黑道日」式标题；编号不是词的一部分，
+    留着它会导致「黄黑道日是什么意思」永远匹配不到这条（子串匹配失败）。
+    """
+    title = str(title or "").strip()
+    prev = None
+    while prev != title:
+        prev = title
+        title = _NUMBERING_RE.sub("", title, count=1).strip()
+    return title
+
+
 def entry_id(title):
     """同一标题生成稳定 id，导入时按 id 覆盖而非重复新增。"""
     key = re.sub(r"\s+", "", str(title or "")).strip()
@@ -66,7 +90,7 @@ def normalize_entry(raw, source="", keep_id=False):
     """把外部输入整理成合法条目；缺标题或正文返回 None。"""
     if not isinstance(raw, dict):
         return None
-    title = _clean_text(raw.get("title"), MAX_TITLE)
+    title = clean_title(_clean_text(raw.get("title"), MAX_TITLE + 20))[:MAX_TITLE]
     text = _clean_text(raw.get("text"), MAX_TEXT)
     if not title or not text:
         return None

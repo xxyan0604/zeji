@@ -267,6 +267,34 @@ class ChatKbTest(unittest.TestCase):
         self.assertIn("亥不嫁娶", titles)
         self.assertTrue(chat.builtin_entries())
 
+    def test_clean_title_strips_numbering(self):
+        for raw, want in [
+            ("二、黄黑道日", "黄黑道日"),
+            ("11、彭祖百忌日", "彭祖百忌日"),
+            ("1. 正月、四月", "正月、四月"),
+            ("（三）安床", "安床"),
+            ("第三章 周堂图", "周堂图"),
+            ("十二建星（黄黑道）", "十二建星（黄黑道）"),   # 无分隔符不剥
+            ("60甲子速查表", "60甲子速查表"),               # 数字开头但不带分隔符
+            ("杨公日", "杨公日"),
+        ]:
+            self.assertEqual(kb.clean_title(raw), want, raw)
+
+    def test_import_strips_numbering_from_titles(self):
+        data, stats, err = kb.import_text("## 二、黄黑道日\n穿黄鞋解之。")
+        self.assertIsNone(err)
+        self.assertEqual(data["entries"][0]["title"], "黄黑道日")
+
+    def test_numbered_title_still_matches_after_import(self):
+        """早期导入的「二、黄黑道日」式标题，提问时不带编号也要能命中。"""
+        kb.save(self.path, {"version": 1, "updated": None, "entries": [
+            {"id": "old-1", "title": "二、黄黑道日", "text": "命新人穿黄鞋解之。"},
+        ]})
+        engine = chat.ChatEngine(today=date(2026, 10, 19), kb_path=self.path)
+        reply = engine.respond("黄黑道日是什么意思")["reply"]
+        self.assertIn("穿黄鞋", reply)
+        self.assertNotIn("十二建星", reply)
+
 
 if __name__ == "__main__":
     unittest.main()

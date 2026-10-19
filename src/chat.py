@@ -478,10 +478,20 @@ def _builtin_entries():
 
 
 def _match_term(text, entries):
-    """按「最长命中」选条目：标题与别名都算。"""
+    """按「最长命中」选条目：标题与别名都算。
+
+    标题会额外尝试剥掉序号前缀的形式，兼容早期导入的
+    「二、黄黑道日」式标题（编号不是词的一部分，用户提问时不会带）。
+    """
     best = None
     for item in entries or []:
-        for key in [item.get("title", "")] + list(item.get("aliases") or []):
+        keys = [item.get("title", "")]
+        cleaned = kb.clean_title(item.get("title", ""))
+        if cleaned:
+            keys.append(cleaned)
+        keys += list(item.get("aliases") or [])
+        for key in keys:
+            key = str(key or "").strip()
             if key and key in text and (best is None or len(key) > len(best[1])):
                 best = (item, key)
     return best[0] if best else None

@@ -1,0 +1,22 @@
+# 统一换行符，避免 Windows 上 checkout 后把 Dockerfile / .sh 变成 CRLF
+# 导致 Linux 构建时 shell 报 "command not found" 或 $'\r' 错误。
+
+# 必须 LF：要在 Linux 容器里执行或读取的
+Dockerfile        text eol=lf
+.dockerignore     text eol=lf
+docker-compose.yml text eol=lf
+*.sh              text eol=lf
+*.py              text eol=lf
+*.html            text eol=lf
+*.ini             text eol=lf
+*.md              text eol=lf
+*.yml             text eol=lf
+requirements.txt  text eol=lf
+
+# 必须 CRLF：Windows 批处理
+*.bat             text eol=crlf
+
+# 二进制，不要做任何转换
+*.xlsx            binary
+*.png             binary
+*.pdf             binary

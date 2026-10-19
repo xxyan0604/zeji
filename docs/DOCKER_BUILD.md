@@ -95,9 +95,28 @@ docker build --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
-| 构建卡在 `[3/11] RUN ... apt-get` 十几分钟 | 服务器访问 `deb.debian.org` 慢或被墙，apt 默认无限等待 | 已内置 10s 超时 + 自动回退镜像；重建即可，或显式传 `--build-arg APT_MIRROR=mirrors.aliyun.com` |
-| `所有 apt 源均不可用` | 出网被完全限制 / DNS 异常 | 先 `docker run --rm python:3.12-slim-bookworm sh -c "apt-get update"` 验证出网 |
+| 日志出现 `Temporary failure resolving 'deb.debian.org'` | **容器 DNS 解析失败**（不是镜像源问题）——换任何镜像域名都一样解析不到 | 见下方「容器 DNS 不通」 |
+| `apt-get update` 明明打满了 `Ign/Err/W:` 却继续往下走 | apt 的"假成功"：索引没拉到但只给 W: 警告、返回 0，最后 install 才报 `Unable to locate package`。Dockerfile 已改为同时检查退出码与日志，识别后会自动走镜像回退 | 无需处理，已内置 |
+| `所有 apt 源均不可用` | 出网被完全限制 / DNS 异常 | 按报错里给出的 a/b/c 三步排查 |
 | `pip` 下载卡住 | PyPI 慢 | 传 `--build-arg PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple` |
+
+**容器 DNS 不通（国内服务器最常见）**
+
+构建容器里解析不了任何域名时，Dockerfile 会自动把 `/etc/resolv.conf` 改成公共 DNS（223.5.5.5 / 114.114.114.114）再继续，多数情况能直接救回来。若仍失败，按顺序排查：
+
+```bash
+# 1) 先确认容器到底能不能解析域名
+docker run --rm python:3.12-slim-bookworm \
+  python -c "import socket;print(socket.gethostbyname('mirrors.aliyun.com'))"
+
+# 2) 失败 → 给 docker daemon 配置公共 DNS（根本修复）
+#    写入 /etc/docker/daemon.json（没有就新建）：
+#      {"dns": ["223.5.5.5", "114.114.114.114", "8.8.8.8"]}
+systemctl restart docker
+
+# 3) 或者临时用宿主机网络构建（Linux 服务器）
+docker build --network=host -t zeji:latest .
+```
 
 回退顺序内置为：`mirrors.aliyun.com` → `mirrors.tencent.com` → `mirrors.163.com` → `mirrors.tuna.tsinghua.edu.cn`。
 
@@ -183,6 +202,7 @@ curl http://127.0.0.1:8000/api/health
 |---|---|
 | `未找到系统中文字体` | 字体包没装上。确认 Dockerfile 里 `fonts-wqy-zenhei`、`fonts-arphic-uming` 安装成功；国内网络用 `--build-arg APT_MIRROR=mirrors.aliyun.com` |
 | `apt-get update` 超时（exit 100） | 同上，换 apt 镜像源。现在会先超时后自动回退，不会无限卡住 |
+| `Unable to locate package fonts-wqy-zenhei` | 容器 DNS 或出网不通导致索引没拉到（apt 会"假成功"）。Dockerfile 已能识别并自动切镜像；仍失败说明容器完全无法解析域名，见上一节「容器 DNS 不通」 |
 | 构建卡住不动，最后报 `Canceled: context canceled` | 是自己按了 Ctrl+C。根因是 apt/pip 拉不动，见上一节「关于网络」 |
 | 登录后随机被踢回登录页 | 启动命令缺 `--preload`，两个 worker 各生成了一份密钥。Dockerfile 已带，勿删 |
 | 聊天很卡 / 第二个请求排队 | 已改用 gthread（2 worker × 4 线程）。若仍不够，把 `--threads` 调大 |

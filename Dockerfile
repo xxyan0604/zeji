@@ -51,6 +51,14 @@ WORKDIR /app
 #   - 想直接指定源：docker build --build-arg APT_MIRROR=mirrors.aliyun.com -t zeji:latest .
 # ------------------------------------------------------------
 RUN set -eux; \
+    # 0) DNS 兜底：容器内 DNS 解析不通（常见：宿主机 resolv.conf 指向内网/被墙 DNS）
+    #    时改用公共 DNS。/etc/resolv.conf 是 docker 的 bind mount，改动只在本层有效，
+    #    所以每层用到网络的地方都要单独处理一次。
+    if ! python -c "import socket;socket.gethostbyname('deb.debian.org')" 2>/dev/null; then \
+        printf 'nameserver 223.5.5.5\nnameserver 114.114.114.114\nnameserver 8.8.8.8\n' \
+            > /etc/resolv.conf; \
+        echo "== 容器 DNS 不可用，已改用公共 DNS（223.5.5.5 / 114.114.114.114）=="; \
+    fi; \
     APT_O="-o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 -o Acquire::Retries=2"; \
     switch_mirror() { \
         if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
@@ -63,20 +71,35 @@ RUN set -eux; \
             echo "未找到 apt 源配置文件"; exit 1; \
         fi; \
     }; \
+    # 1) apt-get update 会「假成功」：索引全没拉到，却只给 W: 警告并返回 0，
+    #    导致后面 install 才报 Unable to locate package。所以必须同时看退出码和日志。
+    apt_update() { \
+        apt-get $APT_O update > /tmp/apt-update.log 2>&1; \
+        rc=$?; \
+        cat /tmp/apt-update.log; \
+        [ "$rc" -eq 0 ] || return 1; \
+        if grep -q "Failed to fetch\|Temporary failure\|Unable to connect" /tmp/apt-update.log; then \
+            return 1; \
+        fi; \
+        return 0; \
+    }; \
     if [ -n "$APT_MIRROR" ]; then \
         switch_mirror "$APT_MIRROR"; \
         echo "已使用指定镜像源：$APT_MIRROR"; \
     fi; \
-    if ! apt-get $APT_O update; then \
+    if ! apt_update; then \
         echo "== 官方 apt 源不可用，自动回退国内镜像 =="; \
         OK=0; \
         for M in mirrors.aliyun.com mirrors.tencent.com mirrors.163.com mirrors.tuna.tsinghua.edu.cn; do \
             echo "-- 尝试 $M --"; \
             switch_mirror "$M"; \
-            if apt-get $APT_O update; then OK=1; break; fi; \
+            if apt_update; then OK=1; break; fi; \
         done; \
         if [ "$OK" != "1" ]; then \
-            echo "错误：所有 apt 源均不可用。请检查服务器出网/DNS，或手工传 --build-arg APT_MIRROR=<可用镜像域名>"; \
+            echo "错误：所有 apt 源均不可用。"; \
+            echo "  a) 先验证容器出网/DNS：docker run --rm python:3.12-slim-bookworm python -c \"import socket;print(socket.gethostbyname('mirrors.aliyun.com'))\""; \
+            echo "  b) 若失败，在宿主机 /etc/docker/daemon.json 写入 {\"dns\":[\"223.5.5.5\",\"114.114.114.114\"]} 后 systemctl restart docker"; \
+            echo "  c) 或临时用宿主机网络构建：docker build --network=host ..."; \
             exit 1; \
         fi; \
     fi; \
@@ -84,12 +107,21 @@ RUN set -eux; \
         fonts-wqy-zenhei \
         fonts-arphic-uming \
         tzdata; \
-    rm -rf /var/lib/apt/lists/*
+    rm -rf /var/lib/apt/lists/*; \
+    # 2) 字体必须真实存在，否则 PDF 生成时才报「未找到系统中文字体」，为时已晚
+    ls -l /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc \
+          /usr/share/fonts/truetype/arphic/uming.ttc
 
 # 先只装依赖，充分利用镜像层缓存（改代码不会重装依赖）
 # pip 同样带超时与重试；国内服务器可传 --build-arg PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
 COPY requirements.txt ./
 RUN set -eux; \
+    # 与上面 apt 那层同理：resolv.conf 是 bind mount，本层要单独兜底 DNS
+    if ! python -c "import socket;socket.gethostbyname('pypi.org')" 2>/dev/null; then \
+        printf 'nameserver 223.5.5.5\nnameserver 114.114.114.114\nnameserver 8.8.8.8\n' \
+            > /etc/resolv.conf; \
+        echo "== 容器 DNS 不可用，已改用公共 DNS（223.5.5.5 / 114.114.114.114）=="; \
+    fi; \
     pip install --no-cache-dir --timeout 30 --retries 3 \
         ${PIP_INDEX_URL:+-i "$PIP_INDEX_URL"} \
         -r requirements.txt

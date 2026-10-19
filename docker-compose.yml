@@ -10,10 +10,15 @@ services:
       PORT: "8000"
       # 登录口令：可在此写死，或用 .env 里的 ZEJI_PASSWORD，或留空读 config.ini / 自动生成
       ZEJI_PASSWORD: "${ZEJI_PASSWORD:-}"
+      # DeepSeek Key：建议写在 .env（ZEJI_LLM_API_KEY=sk-xxx），不要提交
+      ZEJI_LLM_API_KEY: "${ZEJI_LLM_API_KEY:-}"
+      ZEJI_LOG_FILE: "logs/access.log"
     volumes:
       # 持久化签名密钥，避免容器重建后登录态失效
       - ./data:/app/data
-      # 若想把本地 config.ini 挂进容器，取消下面这行注释
+      # 持久化访问日志，容器重建不丢
+      - ./logs:/app/logs
+      # 若想把本地 config.ini（含 LLM Key）挂进容器，取消下面这行注释
       # - ./config.ini:/app/config.ini:ro
     restart: unless-stopped
     healthcheck:

@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#26425F">
+<title>访问日志 · 择吉历法管理</title>
+<style>
+  :root{
+    --paper:#FCFAF5; --ink:#26425F; --ink-soft:#4A6E93; --gold:#C29B3C;
+    --soft:#E8DDBB; --red:#8C3A32; --green:#2E6E52;
+    --text:#2E3A45; --muted:#98A2AC; --line:#E3E7EC; --card:#FFFFFF;
+    --grid:#DCE2E8; --row-alt:#F7F8FA;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{
+    margin:0;background:var(--paper);color:var(--text);
+    font-family:"Microsoft YaHei","PingFang SC","Hiragino Sans GB","Source Han Sans SC",sans-serif;
+    font-size:15px;line-height:1.6;
+  }
+  header{
+    background:linear-gradient(135deg,#26425F,#31597E);color:#fff;
+    padding:18px 16px 16px;text-align:center;position:relative;
+  }
+  header h1{margin:0;font-size:18px;letter-spacing:2px;font-weight:700}
+  header p{margin:4px 0 0;font-size:12px;color:#C7D6E4}
+  header a{color:#DCE9F5;text-decoration:none;font-size:12.5px;
+    background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);
+    border-radius:16px;padding:5px 12px;position:absolute;top:16px}
+  header a.back{left:12px}
+  header a.logout{right:12px}
+
+  main{max-width:1120px;margin:0 auto;padding:14px 12px 50px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(38,66,95,.05)}
+
+  .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:12px}
+  .stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+  .stat b{display:block;font-size:19px;color:var(--ink);line-height:1.3}
+  .stat span{font-size:11.5px;color:var(--muted)}
+  .stat.warn b{color:var(--red)}
+  .stat.ok b{color:var(--green)}
+
+  .filters{display:grid;grid-template-columns:1fr;gap:9px}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+  input,select{
+    width:100%;padding:9px 10px;font-size:14px;border:1px solid var(--grid);
+    border-radius:9px;background:#FDFDFB;color:var(--text);outline:none;
+    font-family:inherit;
+  }
+  input:focus,select:focus{border-color:var(--ink-soft);box-shadow:0 0 0 3px rgba(74,110,147,.12)}
+  .actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .btn{border:none;border-radius:9px;padding:9px 18px;font-size:14px;font-weight:600;
+    background:var(--ink);color:#fff;cursor:pointer;font-family:inherit}
+  .btn:disabled{opacity:.55}
+  .check{font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:5px;cursor:pointer}
+  .check input{width:auto;margin:0}
+
+  .meta-line{font-size:11.5px;color:var(--muted);display:flex;flex-wrap:wrap;gap:12px;
+    margin-top:9px;padding-top:9px;border-top:1px dashed var(--line)}
+  .badge{display:inline-block;padding:1px 7px;border-radius:99px;font-size:11px;
+    border:1px solid var(--grid);color:var(--ink-soft);background:#FDFDFB}
+  .badge.on{color:var(--green);border-color:#CFE3D8;background:#F2F8F4}
+  .badge.off{color:var(--muted)}
+
+  .table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--grid);
+    border-radius:10px;background:#fff}
+  table{border-collapse:collapse;width:100%;min-width:860px;font-size:12px}
+  th{background:var(--ink);color:#EAF2F9;font-weight:600;padding:8px 7px;
+    white-space:nowrap;text-align:left;position:sticky;top:0}
+  td{padding:7px;border-top:1px solid var(--grid);vertical-align:top}
+  tbody tr:nth-child(even){background:var(--row-alt)}
+  tbody tr:hover{background:#FFFDF7}
+  td.nowrap{white-space:nowrap}
+  td.detail{max-width:320px;word-break:break-word;color:#4A5A68}
+  .code{font-family:Consolas,"Courier New",monospace;font-size:11.5px}
+  .st{padding:1px 6px;border-radius:5px;font-size:11px;font-weight:600;white-space:nowrap}
+  .st.s2{background:#EAF4EC;color:#1F7A52}
+  .st.s3{background:#EEF3F9;color:#31597E}
+  .st.s4{background:#FBEDEB;color:#B23A2F}
+  .st.s5{background:#8C3A32;color:#fff}
+  .ev{font-size:11px;color:var(--ink-soft)}
+  .empty{padding:26px;text-align:center;color:var(--muted);font-size:13px}
+  .error{padding:13px;background:#FBEDEB;color:#B23A2F;border:1px solid #F0D5D1;
+    border-radius:9px;font-size:13px;margin-bottom:10px}
+
+  @media (min-width:720px){
+    .stats{grid-template-columns:repeat(5,1fr)}
+    .filters{grid-template-columns:1.6fr 1fr .7fr auto}
+    .row2{grid-template-columns:1fr 1fr}
+    header{padding:20px}
+    header h1{font-size:20px}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <a class="back" href="/admin">← 管理台</a>
+  <h1>访问日志</h1>
+  <p>访问 · 对话 · 登录 · LLM 用量</p>
+  <a class="logout" href="#" id="logout">退出</a>
+</header>
+
+<main>
+  <div class="stats" id="stats"></div>
+
+  <div class="card">
+    <div class="filters">
+      <input id="q" placeholder="搜索 IP / 路径 / 消息 / 事件" autocomplete="off">
+      <div class="row2">
+        <select id="status">
+          <option value="">全部状态</option>
+          <option value="2xx">2xx 成功</option>
+          <option value="3xx">3xx 跳转</option>
+          <option value="4xx">4xx 客户端错误</option>
+          <option value="5xx">5xx 服务端错误</option>
+          <option value="200">200</option>
+          <option value="302">302</option>
+          <option value="401">401</option>
+          <option value="404">404</option>
+          <option value="500">500</option>
+        </select>
+        <select id="limit">
+          <option value="100">最近 100 条</option>
+          <option value="200" selected>最近 200 条</option>
+          <option value="500">最近 500 条</option>
+        </select>
+      </div>
+      <div class="actions">
+        <button class="btn" id="refresh">刷新</button>
+        <label class="check"><input type="checkbox" id="auto"> 每 5 秒自动刷新</label>
+      </div>
+    </div>
+    <div class="meta-line" id="meta"></div>
+  </div>
+
+  <div id="error"></div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>时间</th><th>IP</th><th>方法</th><th>路径</th>
+          <th>状态</th><th>耗时</th><th>事件</th><th>LLM</th><th>详情</th>
+        </tr>
+      </thead>
+      <tbody id="rows">
+        <tr><td colspan="9" class="empty">正在加载…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let timer = null;
+
+function esc(s){
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function fmtTime(ts){
+  return String(ts || "").replace("T", " ").slice(0, 19);
+}
+
+function fmtBytes(n){
+  n = Number(n) || 0;
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+  return (n / 1024 / 1024).toFixed(2) + " MB";
+}
+
+function eventLabel(e){
+  if (e === "chat") return "对话";
+  if (e === "login") return "登录";
+  if (e === "logout") return "退出";
+  return "访问";
+}
+
+function llmCell(entry){
+  if (!entry.llm_on) return '<span class="badge off">未启用</span>';
+  const meta = entry.llm || {};
+  const parts = [];
+  let tokens = 0;
+  let guarded = false;
+  let failed = false;
+
+  ["extract", "rephrase"].forEach((key) => {
+    const item = meta[key];
+    if (!item) return;
+    if (item.error) { failed = true; return; }
+    const total = item.usage && item.usage.total_tokens;
+    if (total) tokens += Number(total) || 0;
+    if (item.guard === "reject") guarded = true;
+  });
+
+  if (failed) parts.push("降级");
+  if (tokens) parts.push(tokens + " tok");
+  if (guarded) parts.push("校验拒绝");
+  return '<span class="badge on">LLM</span>' +
+    (parts.length ? '<div class="ev">' + esc(parts.join(" · ")) + "</div>" : "");
+}
+
+function detailText(entry){
+  const bits = [];
+  if (entry.msg) bits.push("消息：" + entry.msg);
+  if (entry.slots && Object.keys(entry.slots).length) {
+    bits.push("槽位：" + JSON.stringify(entry.slots));
+  }
+  if (entry.event === "login") bits.push(entry.ok ? "登录成功" : "登录失败：" + (entry.error || ""));
+  if (entry.query) bits.push("参数：" + entry.query);
+  if (entry.error && entry.event !== "login") bits.push("错误：" + entry.error);
+  if (!bits.length && entry.ua) bits.push(entry.ua);
+  return bits.join("　");
+}
+
+function renderStats(d){
+  const list = d.entries || [];
+  const bad = list.filter((e) => Number(e.status) >= 400).length;
+  const llm = list.filter((e) => e.llm_on).length;
+  const chat = list.filter((e) => e.event === "chat").length;
+  const avg = list.length
+    ? Math.round(list.reduce((sum, e) => sum + (Number(e.ms) || 0), 0) / list.length)
+    : 0;
+  $("stats").innerHTML = `
+    <div class="stat"><b>${list.length}</b><span>当前结果条数</span></div>
+    <div class="stat"><b>${chat}</b><span>对话请求</span></div>
+    <div class="stat warn"><b>${bad}</b><span>4xx / 5xx</span></div>
+    <div class="stat ok"><b>${llm}</b><span>启用 LLM 的请求</span></div>
+    <div class="stat"><b>${avg} ms</b><span>平均耗时</span></div>`;
+}
+
+function renderMeta(d){
+  const s = d.settings || {};
+  const files = (d.files && d.files.files) || [];
+  const sizes = files.map((f) => f.name + " " + fmtBytes(f.size)).join("，");
+  const llm = d.llm || {};
+  $("meta").innerHTML = `
+    <span>文件：<span class="code">${esc(s.file || "")}</span></span>
+    <span>轮转：${esc(s.max_mb)} MB × ${esc(s.backup_count)} 份</span>
+    <span>占用：${fmtBytes(d.files && d.files.total_bytes)}${sizes ? "（" + esc(sizes) + "）" : ""}</span>
+    <span>LLM：${llm.enabled
+      ? '<span class="badge on">' + esc(llm.model || "已启用") + "</span>"
+      : '<span class="badge off">未启用</span>'}</span>
+    <span>刷新于 ${esc(fmtTime(d.now))}</span>`;
+}
+
+function renderRows(entries){
+  if (!entries.length) {
+    $("rows").innerHTML = '<tr><td colspan="9" class="empty">没有匹配的记录</td></tr>';
+    return;
+  }
+  $("rows").innerHTML = entries.map((e) => {
+    const code = Number(e.status) || 0;
+    const cls = "s" + String(code).charAt(0);
+    return `<tr>
+      <td class="nowrap code">${esc(fmtTime(e.ts))}</td>
+      <td class="nowrap">${esc(e.ip)}</td>
+      <td class="nowrap">${esc(e.method)}</td>
+      <td class="code">${esc(e.path)}${e.query ? "?" + esc(e.query) : ""}</td>
+      <td><span class="st ${cls}">${esc(code)}</span></td>
+      <td class="nowrap">${esc(e.ms)} ms</td>
+      <td class="nowrap ev">${esc(eventLabel(e.event))}</td>
+      <td class="nowrap">${llmCell(e)}</td>
+      <td class="detail">${esc(detailText(e))}</td>
+    </tr>`;
+  }).join("");
+}
+
+async function load(){
+  $("refresh").disabled = true;
+  const params = new URLSearchParams();
+  params.set("limit", $("limit").value);
+  const q = $("q").value.trim();
+  if (q) params.set("q", q);
+  if ($("status").value) params.set("status", $("status").value);
+
+  try {
+    const resp = await fetch("/api/admin/logs?" + params.toString());
+    if (resp.status === 401) {
+      location.href = "/login?next=/admin/logs";
+      return;
+    }
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || ("请求失败（" + resp.status + "）"));
+
+    $("error").innerHTML = "";
+    renderStats(data);
+    renderMeta(data);
+    renderRows(data.entries || []);
+  } catch (err) {
+    $("error").innerHTML = '<div class="error">' + esc(err.message || "加载失败") + "</div>";
+  } finally {
+    $("refresh").disabled = false;
+  }
+}
+
+function syncAuto(){
+  if (timer) { clearInterval(timer); timer = null; }
+  if ($("auto").checked) timer = setInterval(load, 5000);
+}
+
+$("refresh").onclick = load;
+$("auto").onchange = syncAuto;
+$("status").onchange = load;
+$("limit").onchange = load;
+$("q").addEventListener("keydown", (e) => { if (e.key === "Enter") load(); });
+
+$("logout").onclick = async (e) => {
+  e.preventDefault();
+  try { await fetch("/api/logout", { method: "POST" }); } catch (err) {}
+  location.href = "/login";
+};
+
+load();
+</script>
+</body>
+</html>

@@ -60,12 +60,15 @@ COPY jishi.xlsx ./
 # 配置模板（运行时可用挂在卷里的 config.ini 或环境变量覆盖）
 COPY config.example.ini ./
 
-# PDF 运行期缓存目录
-RUN mkdir -p /tmp/zeji_pdf_cache
+# PDF 运行期缓存目录 + 访问日志目录
+RUN mkdir -p /tmp/zeji_pdf_cache /app/logs
 
 # 登录口令：建议运行时用 -e ZEJI_PASSWORD=xxx 指定（优先级最高）；
 # 也可挂载 config.ini，或留空由首次启动自动生成并打印到日志
-ENV ZEJI_PASSWORD=""
+# LLM：用 -e ZEJI_LLM_API_KEY=sk-xxx 传入，不要把 Key 写进镜像
+ENV ZEJI_PASSWORD="" \
+    ZEJI_LLM_API_KEY="" \
+    ZEJI_LOG_FILE="logs/access.log"
 
 EXPOSE 8000
 

@@ -24,14 +24,17 @@ import secrets
 import tempfile
 import threading
 import time
+from datetime import datetime
 from functools import wraps
 
-from flask import (Flask, abort, jsonify, make_response, redirect, request,
+from flask import (Flask, abort, g, jsonify, make_response, redirect, request,
                    send_file, send_from_directory)
 
+from src import access_log
 from src import config as appconf
 from src import day, pdf, zodiac
 from src import chat as chat_engine
+from src import llm as llm_mod
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
@@ -54,6 +57,63 @@ app.config["DEBUG"] = CONF["debug"]
 
 # 生成 PDF 时串行化，避免并发写同一文件 / 重复注册字体
 _pdf_lock = threading.Lock()
+
+# LLM 增强层：没配 Key 或调用失败时自动退回规则引擎
+LLM = llm_mod.build_client(CONF)
+
+# 访问日志（JSONL，按大小轮转）
+ACCESS_LOG = None
+if CONF["log_enabled"]:
+    ACCESS_LOG = access_log.create_logger(
+        CONF["log_file"],
+        max_bytes=CONF["log_max_bytes"],
+        backup_count=CONF["log_backup_count"],
+    )
+    if ACCESS_LOG is None:
+        print(f"警告：访问日志初始化失败，已跳过。请检查目录权限：{CONF['log_file']}")
+
+print(f"LLM：{'已启用 ' + CONF['llm_model'] if LLM else '未启用（规则引擎）'}")
+print(f"日志：{CONF['log_file']}（{CONF['log_max_bytes'] // 1024 // 1024}MB × "
+      f"{CONF['log_backup_count']} 份）" if ACCESS_LOG else "日志：未启用")
+
+
+@app.before_request
+def _begin_request():
+    g._t0 = time.perf_counter()
+    g._log = {}
+
+
+@app.after_request
+def _finish_request(resp):
+    """记录一次访问；健康检查和 favicon 不记，避免刷屏。"""
+    if ACCESS_LOG is None:
+        return resp
+    if request.path in ("/api/health", "/favicon.ico"):
+        return resp
+
+    query = ""
+    if request.query_string:
+        pairs = []
+        for key, value in request.args.items(multi=True):
+            if any(word in key.lower() for word in ("token", "key", "password", "secret")):
+                value = "***"
+            pairs.append(f"{key}={value}")
+        query = "&".join(pairs)[:300]
+
+    entry = {
+        "ts": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "ip": request.remote_addr or "",
+        "method": request.method,
+        "path": request.path,
+        "query": query,
+        "status": resp.status_code,
+        "ms": int((time.perf_counter() - getattr(g, "_t0", time.perf_counter())) * 1000),
+        "auth": _is_authed(),
+        "ua": (request.headers.get("User-Agent") or "")[:160],
+    }
+    entry.update(getattr(g, "_log", None) or {})
+    access_log.write(ACCESS_LOG, entry)
+    return resp
 
 
 # ==================== 认证 ====================
@@ -208,6 +268,14 @@ def page_admin():
     return _page("admin.html")
 
 
+@app.get("/admin/logs")
+def page_logs():
+    """访问日志查看页（需登录）。"""
+    if not _is_authed():
+        return redirect("/login?next=/admin/logs")
+    return _page("logs.html")
+
+
 @app.get("/login")
 def page_login():
     if _is_authed():
@@ -226,11 +294,14 @@ def api_login():
     data = request.get_json(silent=True) or request.form
     password = str(data.get("password", ""))
     if not password:
+        g._log.update({"event": "login", "ok": False, "error": "empty"})
         return jsonify({"error": "请输入访问口令"}), 400
     if not hmac.compare_digest(password, ACCESS_PASSWORD):
+        g._log.update({"event": "login", "ok": False, "error": "bad_password"})
         time.sleep(0.8)          # 轻微延时，缓解暴力尝试
         return jsonify({"error": "口令不正确"}), 401
 
+    g._log.update({"event": "login", "ok": True})
     resp = make_response(jsonify({"ok": True}))
     resp.set_cookie(COOKIE_NAME, _make_token(), max_age=SESSION_DAYS * 86400,
                     httponly=True, samesite="Lax", path="/")
@@ -239,6 +310,7 @@ def api_login():
 
 @app.post("/api/logout")
 def api_logout():
+    g._log.update({"event": "logout"})
     resp = make_response(jsonify({"ok": True}))
     resp.delete_cookie(COOKIE_NAME, path="/")
     return resp
@@ -253,7 +325,52 @@ def api_jishi():
 
 @app.get("/api/health")
 def api_health():
-    return jsonify({"status": "ok"})
+    return jsonify({"status": "ok", "llm": bool(LLM), "log": ACCESS_LOG is not None})
+
+
+@app.get("/api/admin/logs")
+@login_required
+def api_admin_logs():
+    """读取访问日志（当前文件 + 轮转文件），供管理台展示。"""
+    if ACCESS_LOG is None:
+        return jsonify({"error": "日志未启用"}), 503
+
+    try:
+        limit = int(request.args.get("limit", 200))
+    except (TypeError, ValueError):
+        limit = 200
+    limit = min(max(limit, 1), 500)
+
+    keyword = (request.args.get("q") or "").strip()[:100]
+    path_prefix = (request.args.get("path") or "").strip()[:80]
+    status = re.sub(r"[^0-9x]", "", (request.args.get("status") or "").lower())[:3]
+
+    entries = access_log.read_entries(
+        CONF["log_file"],
+        backup_count=CONF["log_backup_count"],
+        limit=limit,
+        keyword=keyword,
+        path_prefix=path_prefix,
+        status=status,
+    )
+
+    return jsonify({
+        "count": len(entries),
+        "entries": entries,
+        "now": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "settings": {
+            "enabled": CONF["log_enabled"],
+            "file": CONF["log_file"],
+            "max_mb": round(CONF["log_max_bytes"] / 1024 / 1024, 2),
+            "backup_count": CONF["log_backup_count"],
+        },
+        "files": access_log.describe(CONF["log_file"], CONF["log_backup_count"]),
+        "llm": {
+            "enabled": bool(LLM),
+            "model": CONF["llm_model"],
+            "base_url": CONF["llm_base_url"],
+        },
+    })
 
 
 # ==================== API：整年测算（私有） ====================
@@ -297,7 +414,21 @@ def api_chat():
         abort(400, description="slots 必须是对象")
 
     # 每次请求新建引擎，保证“明年/今年”按当天日期解析
-    return jsonify(chat_engine.ChatEngine().respond(message, slots or {}))
+    engine = chat_engine.ChatEngine(
+        llm=LLM,
+        use_llm_extract=CONF["llm_extract"],
+        use_llm_rephrase=CONF["llm_rephrase"],
+    )
+    payload = engine.respond(message, slots or {})
+
+    g._log.update({
+        "event": "chat",
+        "msg": message[:120],
+        "slots": payload.get("slots"),
+        "llm": engine.last_meta,
+        "llm_on": bool(LLM),
+    })
+    return jsonify(payload)
 
 
 # ==================== API：个人测算（公开 + 私有均可用） ====================

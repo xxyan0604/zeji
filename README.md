@@ -109,6 +109,49 @@ ZEJI_PASSWORD=你的口令 python app.py
 > 忘记口令：把 `config.ini` 的 `password` 清空、或删掉 `data/secret.json`，重启会重新生成随机口令（终端打印新口令）。
 > `data/` 与 `config.ini` 均已加入 `.gitignore` 与 `.dockerignore`，不会被提交或打进镜像。
 
+## LLM 增强（DeepSeek，可选）
+
+对话择吉支持“LLM + 规则”混合模式：**模型只负责听懂和说话，吉凶与日期永远由规则引擎计算**。
+没配 Key、调用超时或模型输出与计算结果对不上时，自动退回规则话术，功能不受影响。
+
+```ini
+[llm]
+enabled = true
+api_key = sk-xxxx        ; 或环境变量 ZEJI_LLM_API_KEY（优先）
+base_url = https://api.deepseek.com
+model = deepseek-chat
+timeout = 20             ; 超时秒数
+extract = true           ; 模型补抽“年份/属相/是否有兄弟”中规则没抓到的字段
+rephrase = true          ; 模型润色话术（日期被强制校验，不合格就退回模板）
+```
+
+安全机制：
+
+- 抽取结果只允许合法年份与十二生肖，模型无法注入其他字段；
+- 润色文本经过事实校验：出现的日期必须在大利月吉日内、年份/月份/吉日数量必须与计算结果一致，
+  否则整句丢弃、退回模板（日志里记为 `guard: reject`）；
+- 每次调用的 token 用量与耗时都写入访问日志。
+
+## 访问日志
+
+`[logs]` 配置段控制，一行一条 JSON，记录所有页面与接口访问、聊天消息摘要、槽位、
+登录成败与 LLM 用量（`/api/health` 与 favicon 除外）。
+
+```ini
+[logs]
+enabled = true
+file = logs/access.log   ; 相对项目根目录
+max_mb = 5               ; 单文件上限，写满自动切割
+backup_count = 5         ; 保留历史份数（access.log.1 ~ access.log.5）
+```
+
+查看入口：**管理台右上角「访问日志」**（`/admin/logs`，需登录），支持关键字、状态码筛选与
+5 秒自动刷新；接口为 `GET /api/admin/logs?limit=200&q=关键词&status=4xx`。
+命令行直接看原始文件：`tail -f logs/access.log`。
+
+注意：多 worker（`gunicorn -w 2`）部署时，轮转由各进程独立判断，极端情况下可能丢失
+个别日志行；流量小可忽略，要求严格可改用 `-w 1 --threads 4` 或外部 logrotate。
+
 ## 目录结构
 
 ```

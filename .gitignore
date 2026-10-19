@@ -8,6 +8,10 @@ venv/
 # 运行期数据（口令、生成物）
 data/
 .zeji_secret
+logs/
+
+# 本地配置（含 API Key / 口令，不能提交）
+config.ini
 
 # 本地记录
 .workbuddy/

@@ -59,6 +59,17 @@ class ChatSlotTest(unittest.TestCase):
         r = self.engine.respond("兔子，明年，有哥哥")
         self.assertEqual(r["slots"]["zodiac"], "兔")
 
+    def test_birth_year_is_not_wedding_year(self):
+        r = self.engine.respond("我女朋友1999年出生，想2027年办事，家里有个弟弟")
+        self.assertEqual(r["slots"].get("year"), 2027)
+        self.assertIs(r["slots"].get("brother"), True)
+        self.assertNotIn("zodiac", r["slots"])
+
+    def test_birth_year_only_does_not_set_year(self):
+        r = self.engine.respond("她1999年出生的，属兔")
+        self.assertNotIn("year", r["slots"])
+        self.assertEqual(r["slots"]["zodiac"], "兔")
+
 
 class ChatResultTest(unittest.TestCase):
     """结果必须一字不差地来自 day.month_days()。"""
@@ -108,6 +119,87 @@ class ChatResultTest(unittest.TestCase):
                                 {"year": 2027, "zodiac": "兔", "brother": False})
         self.assertIn("杨公日", r["reply"])
         self.assertIsNone(r["result"])
+
+
+class _FakeLLM:
+    """测试替身：不联网，只按预设返回。"""
+
+    enabled = True
+
+    def __init__(self, slots=None, text="", fail=False):
+        self.slots = slots or {}
+        self.text = text
+        self.fail = fail
+
+    def extract_slots(self, message):
+        if self.fail:
+            raise chat.LLMError("fake failure")
+        return {"slots": self.slots, "usage": {"total_tokens": 10}, "latency_ms": 1}
+
+    def rephrase(self, facts, allowed_days, allowed_months):
+        if self.fail:
+            raise chat.LLMError("fake failure")
+        return {"text": self.text, "usage": {"total_tokens": 20}, "latency_ms": 1}
+
+
+class ChatLLMTest(unittest.TestCase):
+    def setUp(self):
+        self.today = date(2026, 10, 19)
+
+    def test_llm_fills_slot_rule_missed(self):
+        engine = chat.ChatEngine(today=self.today, llm=_FakeLLM(slots={"zodiac": "兔"}))
+        r = engine.respond("我对象九九年生的", {"year": 2027})
+        self.assertEqual(r["slots"]["zodiac"], "兔")
+        self.assertEqual(r["missing"], "brother")
+
+    def test_llm_does_not_overwrite_confirmed_slot(self):
+        engine = chat.ChatEngine(today=self.today, llm=_FakeLLM(slots={"year": 2028}))
+        r = engine.respond("属兔", {"year": 2027})
+        self.assertEqual(r["slots"]["year"], 2027)
+
+    def test_rephrase_accepted_when_facts_match(self):
+        text = "2027年属兔，一月有3个吉日：初六、十六、廿一；七月有2个吉日：十六、廿四。"
+        engine = chat.ChatEngine(today=self.today, llm=_FakeLLM(text=text))
+        r = engine.respond("2027年，属兔，无兄弟")
+        self.assertIn("3个吉日", r["reply"])
+        self.assertEqual(engine.last_meta["rephrase"]["guard"], "ok")
+
+    def test_rephrase_rejected_on_wrong_date(self):
+        engine = chat.ChatEngine(
+            today=self.today,
+            llm=_FakeLLM(text="2027年属兔，一月有5个吉日：初五。"),
+        )
+        r = engine.respond("2027年，属兔，无兄弟")
+        self.assertIn("已按现有规则算好", r["reply"])
+        self.assertEqual(engine.last_meta["rephrase"]["guard"], "reject")
+
+    def test_rephrase_rejected_on_wrong_year(self):
+        engine = chat.ChatEngine(
+            today=self.today,
+            llm=_FakeLLM(text="2028年属兔，一月有3个吉日：初六、十六、廿一。"),
+        )
+        r = engine.respond("2027年，属兔，无兄弟")
+        self.assertIn("2027 年", r["reply"])
+        self.assertEqual(engine.last_meta["rephrase"]["guard"], "reject")
+
+    def test_llm_failure_falls_back_to_rules(self):
+        engine = chat.ChatEngine(today=self.today, llm=_FakeLLM(fail=True))
+        r = engine.respond("2027年，属兔，没有兄弟")
+        self.assertIn("已按现有规则算好", r["reply"])
+        self.assertIn("error", engine.last_meta["rephrase"])
+
+    def test_guard_allows_month_length(self):
+        result = chat._build_result(2027, "兔", False)
+        text = "2027年属兔，一月三十天、七月三十天，一月有3个吉日，七月有2个吉日。"
+        self.assertTrue(chat._guard_rephrase(text, result))
+
+    def test_guard_rejects_wrong_count(self):
+        result = chat._build_result(2027, "兔", False)
+        self.assertFalse(chat._guard_rephrase("2027年属兔，一月有五个吉日。", result))
+
+    def test_guard_rejects_wrong_zodiac(self):
+        result = chat._build_result(2027, "兔", False)
+        self.assertFalse(chat._guard_rephrase("2027年属龙，一月有3个吉日。", result))
 
 
 if __name__ == "__main__":

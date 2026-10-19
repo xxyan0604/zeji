@@ -27,6 +27,20 @@ DEFAULTS = {
     "jishi_file": "jishi.xlsx",
     "cache_dir": "",
     "secret_file": "data/secret.json",
+    # LLM（DeepSeek，OpenAI 兼容接口）
+    "llm_enabled": "true",
+    "llm_api_key": "",
+    "llm_base_url": "https://api.deepseek.com",
+    "llm_model": "deepseek-chat",
+    "llm_timeout": "20",
+    "llm_max_tokens": "700",
+    "llm_extract": "true",
+    "llm_rephrase": "true",
+    # 访问日志
+    "log_enabled": "true",
+    "log_file": "logs/access.log",
+    "log_max_mb": "5",
+    "log_backup_count": "5",
 }
 
 
@@ -79,6 +93,22 @@ def _read_ini(base_dir):
             "jishi_file": DEFAULTS["jishi_file"],
             "cache_dir": DEFAULTS["cache_dir"],
         },
+        "llm": {
+            "enabled": DEFAULTS["llm_enabled"],
+            "api_key": DEFAULTS["llm_api_key"],
+            "base_url": DEFAULTS["llm_base_url"],
+            "model": DEFAULTS["llm_model"],
+            "timeout": DEFAULTS["llm_timeout"],
+            "max_tokens": DEFAULTS["llm_max_tokens"],
+            "extract": DEFAULTS["llm_extract"],
+            "rephrase": DEFAULTS["llm_rephrase"],
+        },
+        "logs": {
+            "enabled": DEFAULTS["log_enabled"],
+            "file": DEFAULTS["log_file"],
+            "max_mb": DEFAULTS["log_max_mb"],
+            "backup_count": DEFAULTS["log_backup_count"],
+        },
     })
 
     used = None
@@ -130,6 +160,38 @@ def load_config(base_dir):
         "secret_file": _abspath(base_dir,
                                 os.environ.get("ZEJI_SECRET_FILE"),
                                 DEFAULTS["secret_file"]),
+        # llm
+        "llm_enabled": _to_bool(os.environ.get("ZEJI_LLM_ENABLED")
+                                or get("llm", "enabled"), True),
+        "llm_api_key": os.environ.get("ZEJI_LLM_API_KEY") or get("llm", "api_key"),
+        "llm_base_url": (os.environ.get("ZEJI_LLM_BASE_URL")
+                         or get("llm", "base_url")
+                         or DEFAULTS["llm_base_url"]).rstrip("/"),
+        "llm_model": (os.environ.get("ZEJI_LLM_MODEL")
+                      or get("llm", "model")
+                      or DEFAULTS["llm_model"]),
+        "llm_timeout": _to_int(os.environ.get("ZEJI_LLM_TIMEOUT")
+                               or get("llm", "timeout"),
+                               int(DEFAULTS["llm_timeout"])),
+        "llm_max_tokens": _to_int(os.environ.get("ZEJI_LLM_MAX_TOKENS")
+                                  or get("llm", "max_tokens"),
+                                  int(DEFAULTS["llm_max_tokens"])),
+        "llm_extract": _to_bool(os.environ.get("ZEJI_LLM_EXTRACT")
+                                or get("llm", "extract"), True),
+        "llm_rephrase": _to_bool(os.environ.get("ZEJI_LLM_REPHRASE")
+                                 or get("llm", "rephrase"), True),
+        # logs
+        "log_enabled": _to_bool(os.environ.get("ZEJI_LOG_ENABLED")
+                                or get("logs", "enabled"), True),
+        "log_file": _abspath(base_dir,
+                             os.environ.get("ZEJI_LOG_FILE") or get("logs", "file"),
+                             DEFAULTS["log_file"]),
+        "log_max_bytes": max(1024, int(_to_float(
+            os.environ.get("ZEJI_LOG_MAX_MB") or get("logs", "max_mb"),
+            float(DEFAULTS["log_max_mb"])) * 1024 * 1024)),
+        "log_backup_count": _to_int(os.environ.get("ZEJI_LOG_BACKUP_COUNT")
+                                    or get("logs", "backup_count"),
+                                    int(DEFAULTS["log_backup_count"])),
         "config_file": used_file,
     }
 

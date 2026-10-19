@@ -15,6 +15,7 @@ from collections import Counter
 from datetime import date
 
 from . import day, zodiac
+from .llm import LLMError
 
 ZODIACS = list(zodiac.ZODIAC_ORDER)
 MIN_YEAR, MAX_YEAR = 1900, 2100
@@ -174,26 +175,36 @@ def _normalize(text):
 
 def _parse_year(text, today):
     """抽取结婚年份；只认明确的四位/两位年份或相对年份，避免把年龄当成年份。"""
-    m = re.search(r"(?<!\d)((?:19|20)\d{2})(?!\d)", text)
-    if m:
-        year = int(m.group(1))
-        return year if MIN_YEAR <= year <= MAX_YEAR else None
+    def _birth_context(pos):
+        # “1999年出生 / 99年生 / 1999年属兔”里的年份是出生年，不是婚年
+        return bool(re.match(r"\s*年?\s*(出生|生人|生的|生|属)", text[pos:pos + 8]))
 
-    m = re.search(r"([〇零○一二两三四五六七八九]{4})\s*年", text)
-    if m:
+    for m in re.finditer(r"(?<!\d)((?:19|20)\d{2})(?!\d)", text):
+        if _birth_context(m.end()):
+            continue
+        year = int(m.group(1))
+        if MIN_YEAR <= year <= MAX_YEAR:
+            return year
+
+    for m in re.finditer(r"([〇零○一二两三四五六七八九]{4})\s*年", text):
+        if _birth_context(m.end()):
+            continue
         year = int("".join(_CN_DIGIT[c] for c in m.group(1)))
-        return year if MIN_YEAR <= year <= MAX_YEAR else None
+        if MIN_YEAR <= year <= MAX_YEAR:
+            return year
 
     for word, delta in (("大后年", 3), ("后年", 2), ("明年", 1), ("来年", 1),
                         ("次年", 1), ("今年", 0), ("本年", 0), ("去年", -1)):
         if word in text:
             return today.year + delta
 
-    m = re.search(r"(?<!\d)(\d{2})\s*年", text)
-    if m:
+    for m in re.finditer(r"(?<!\d)(\d{2})\s*年", text):
+        if _birth_context(m.end()):
+            continue
         n = int(m.group(1))
         year = 2000 + n if n < 50 else 1900 + n
-        return year if MIN_YEAR <= year <= MAX_YEAR else None
+        if MIN_YEAR <= year <= MAX_YEAR:
+            return year
     return None
 
 
@@ -415,15 +426,102 @@ def _match_term(text):
     return best[0] if best else None
 
 
+_MONTH_TOKEN_RE = re.compile(r"(十一|十二|十|正|一|二|三|四|五|六|七|八|九|冬|腊)月")
+_MONTH_EQUIV = {"正月": "一月", "冬月": "十一月", "腊月": "十二月"}
+_YEAR_TOKEN_RE = re.compile(r"(?<!\d)((?:19|20)\d{2})(?!\d)")
+_CN_NUMBER = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5,
+              "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+
+
+def _day_tokens(text):
+    """提取日期词；“三十天/二十天”是月长，不算日期。"""
+    tokens = []
+    for match in _DAY_NAME_RE.finditer(text):
+        if text[match.end():match.end() + 1] == "天":
+            continue
+        tokens.append(match.group(1))
+    return tokens
+
+
+def _to_number(text):
+    if text.isdigit():
+        return int(text)
+    if text == "十":
+        return 10
+    if text.startswith("十"):
+        return 10 + _CN_NUMBER.get(text[1:], 0)
+    if "十" in text:
+        tens, _, ones = text.partition("十")
+        return _CN_NUMBER.get(tens, 0) * 10 + (_CN_NUMBER.get(ones, 0) if ones else 0)
+    return _CN_NUMBER.get(text)
+
+
+def _guard_rephrase(text, result):
+    """校验模型改写：只允许出现结果里真实存在的日期、月份与年份。"""
+    if not text or len(text) > 400:
+        return False
+
+    allowed_days = {row["日期"] for month in result["months"] for row in month["auspicious"]}
+    allowed_months = {month["month_name"] for month in result["months"]}
+
+    if any(token not in allowed_days for token in _day_tokens(text)):
+        return False
+
+    for token in _MONTH_TOKEN_RE.findall(text):
+        token += "月"
+        if _MONTH_EQUIV.get(token, token) not in allowed_months:
+            return False
+
+    if any(int(year) != result["year"] for year in _YEAR_TOKEN_RE.findall(text)):
+        return False
+
+    if any(z != result["zodiac"] for z in re.findall(r"属([%s])" % _ZODIAC_CHARS, text)):
+        return False
+
+    # 数量也要对得上，防止“3 个吉日”被改写成“5 个”
+    number = r"([一二三四五六七八九十\d]+)"
+    month_matches = list(_MONTH_TOKEN_RE.finditer(text))
+    for index, match in enumerate(month_matches):
+        month_name = match.group(1) + "月"
+        month_name = _MONTH_EQUIV.get(month_name, month_name)
+        end = month_matches[index + 1].start() if index + 1 < len(month_matches) else len(text)
+        segment = re.split(r"[。；\n]", text[match.end():end])[0]
+        for value in re.findall(number + r"\s*个吉日", segment):
+            expected = next((len(item["auspicious"]) for item in result["months"]
+                             if item["month_name"] == month_name), None)
+            if expected is None or _to_number(value) != expected:
+                return False
+
+    total = sum(len(month["auspicious"]) for month in result["months"])
+    for value in re.findall(r"(?:一共|共)\s*" + number + r"\s*个吉日", text):
+        if _to_number(value) != total:
+            return False
+
+    return True
+
+
 # ==================== 引擎 ====================
 
 class ChatEngine:
-    """无状态对话引擎：每次调用都从 (message, slots) 重新开始。"""
+    """无状态对话引擎：每次调用都从 (message, slots) 重新开始。
 
-    def __init__(self, today=None):
+    llm 为可选增强层：只负责抽取槽位和改写话术，吉凶与日期永远由规则引擎给出。
+    llm 为 None 或调用失败时，行为与纯规则版本完全一致。
+    """
+
+    def __init__(self, today=None, llm=None,
+                 use_llm_extract=True, use_llm_rephrase=True):
         self.today = today or date.today()
+        self.llm = llm
+        self.use_llm_extract = bool(use_llm_extract)
+        self.use_llm_rephrase = bool(use_llm_rephrase)
+        self.last_meta = {}
+
+    def _llm_ready(self):
+        return bool(self.llm) and bool(getattr(self.llm, "enabled", False))
 
     def respond(self, message="", slots=None):
+        self.last_meta = {}
         slots = _sanitize_slots(slots)
         text = _normalize(message)
 
@@ -498,6 +596,22 @@ class ChatEngine:
                 candidates,
             )
 
+        # ---- LLM 补抽槽位：只补规则没抓到的字段，不覆盖已确认的值 ----
+        if self._llm_ready() and self.use_llm_extract and _missing(updated) is not None:
+            try:
+                extracted = self.llm.extract_slots(text)
+                for key in ("year", "zodiac", "brother"):
+                    if key not in updated and key in extracted["slots"]:
+                        updated[key] = extracted["slots"][key]
+                self.last_meta["extract"] = {
+                    "slots": extracted["slots"],
+                    "usage": extracted["usage"],
+                    "ms": extracted["latency_ms"],
+                }
+            except LLMError as exc:
+                self.last_meta["extract"] = {"error": str(exc)[:160]}
+
+        complete = _missing(updated) is None
         changed = updated != slots
 
         if complete:
@@ -514,9 +628,10 @@ class ChatEngine:
                 if changes:
                     prefix = "好的，" + "；".join(changes) + "。\n\n"
 
-            reply = prefix + _summary_text(result)
+            template = prefix + _summary_text(result)
             if not changed:
-                reply = "目前的信息是：\n\n" + _summary_text(result)
+                template = "目前的信息是：\n\n" + _summary_text(result)
+            reply = self._maybe_rephrase(template, result)
 
             quick = ["解释一下吉日规则", "重新测算"]
             for month in result["months"]:
@@ -529,6 +644,36 @@ class ChatEngine:
                            _quick_for(updated, self.today))
 
     # ---------- 内部 ----------
+
+    def _maybe_rephrase(self, template, result):
+        """让模型润色话术；任何事实偏差都退回模板。"""
+        if not (self._llm_ready() and self.use_llm_rephrase):
+            return template
+
+        days = [row["日期"] for month in result["months"] for row in month["auspicious"]]
+        months = [month["month_name"] for month in result["months"]]
+        if not days:
+            return template
+
+        try:
+            out = self.llm.rephrase(template, days, months)
+        except LLMError as exc:
+            self.last_meta["rephrase"] = {"error": str(exc)[:160]}
+            return template
+
+        text = (out.get("text") or "").strip()
+        ok = _guard_rephrase(text, result)
+        self.last_meta["rephrase"] = {
+            "usage": out.get("usage"),
+            "ms": out.get("latency_ms"),
+            "guard": "ok" if ok else "reject",
+        }
+        if not ok:
+            return template
+
+        if "民俗" not in text and "建议" not in text:
+            text = text + "\n\n" + _DISCLAIMER
+        return text
 
     def _reply(self, text, slots, quick=None, result=None, reset=False):
         return {

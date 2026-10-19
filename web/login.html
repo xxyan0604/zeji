@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#26425F">
+<title>登录 · 择吉历法管理</title>
+<style>
+  :root{
+    --paper:#FCFAF5; --ink:#26425F; --ink-soft:#4A6E93; --gold:#C29B3C;
+    --red:#8C3A32; --text:#2E3A45; --muted:#98A2AC; --line:#E3E7EC; --grid:#DCE2E8;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{
+    margin:0;min-height:100vh;background:var(--paper);color:var(--text);
+    font-family:"Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif;
+    font-size:15px;display:flex;align-items:center;justify-content:center;padding:24px 16px;
+  }
+  .box{width:100%;max-width:380px}
+  .brand{text-align:center;margin-bottom:20px}
+  .brand .t{font-size:20px;font-weight:700;color:var(--ink);letter-spacing:2px}
+  .brand .s{font-size:12.5px;color:var(--muted);margin-top:6px;letter-spacing:.5px}
+  .rule{height:2px;background:var(--gold);border-radius:2px;margin:14px auto 0;width:64px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px 18px;
+    box-shadow:0 4px 18px rgba(38,66,95,.08)}
+  .label{font-size:13.5px;color:var(--ink);font-weight:600;margin-bottom:9px;
+    display:flex;align-items:center;gap:6px}
+  .label::before{content:"";width:3px;height:13px;background:var(--gold);border-radius:2px}
+  input{
+    width:100%;padding:12px 13px;font-size:16px;border:1px solid var(--grid);
+    border-radius:10px;background:#FDFDFB;color:var(--text);outline:none;
+  }
+  input:focus{border-color:var(--ink-soft);box-shadow:0 0 0 3px rgba(74,110,147,.12)}
+  .btn{width:100%;margin-top:16px;padding:13px;border:none;border-radius:10px;
+    font-size:16px;font-weight:600;background:var(--red);color:#fff;cursor:pointer;
+    box-shadow:0 3px 10px rgba(140,58,50,.25);transition:.18s}
+  .btn:active{transform:translateY(1px)}
+  .btn:disabled{opacity:.6;cursor:not-allowed}
+  .err{margin-top:13px;background:#FBEDEB;color:#B23A2F;border:1px solid #F0D5D1;
+    border-radius:9px;padding:10px 12px;font-size:13px;text-align:center}
+  .back{display:block;text-align:center;margin-top:18px;font-size:13px;
+    color:var(--ink-soft);text-decoration:none}
+  .hint{font-size:12px;color:var(--muted);margin-top:12px;text-align:center;line-height:1.7}
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="brand">
+    <div class="t">择吉历法 · 管理入口</div>
+    <div class="s">ACCESS ONLY</div>
+    <div class="rule"></div>
+  </div>
+  <div class="card">
+    <div class="label">访问口令</div>
+    <input type="password" id="pwd" autocomplete="current-password" placeholder="请输入口令">
+    <button class="btn" id="go">登录</button>
+    <div id="msg"></div>
+  </div>
+  <div class="hint">口令仅本人持有。若遗忘，可在服务器上删除<br>data/secret.json 后重启服务重新生成。</div>
+  <a class="back" href="/">← 返回公开测算页</a>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const nextUrl = params.get("next") || "/admin";
+
+async function doLogin(){
+  const pwd = $("pwd").value.trim();
+  const msg = $("msg");
+  if(!pwd){ msg.innerHTML = '<div class="err">请输入口令</div>'; return; }
+  $("go").disabled = true;
+  msg.innerHTML = "";
+  try{
+    const r = await fetch("/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: pwd }),
+    });
+    if(!r.ok){
+      let m = "登录失败";
+      try{ const j = await r.json(); if(j.error) m = j.error; }catch(e){}
+      msg.innerHTML = '<div class="err">' + m + '</div>';
+      return;
+    }
+    location.replace(nextUrl.startsWith("/") ? nextUrl : "/admin");
+  }catch(e){
+    msg.innerHTML = '<div class="err">网络错误，请重试</div>';
+  }finally{
+    $("go").disabled = false;
+  }
+}
+
+$("go").onclick = doLogin;
+$("pwd").addEventListener("keydown", e => { if(e.key === "Enter") doLogin(); });
+$("pwd").focus();
+</script>
+</body>
+</html>

@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#26425F">
+<title>结婚吉日测算</title>
+<style>
+  :root{
+    --paper:#FCFAF5; --ink:#26425F; --ink-soft:#4A6E93; --gold:#C29B3C;
+    --soft:#E8DDBB; --red:#8C3A32; --green:#2E6E52;
+    --text:#2E3A45; --muted:#98A2AC; --line:#E3E7EC; --card:#FFFFFF;
+    --grid:#DCE2E8; --row-alt:#F7F8FA;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{
+    margin:0;background:var(--paper);color:var(--text);
+    font-family:"Microsoft YaHei","PingFang SC","Hiragino Sans GB","Source Han Sans SC",sans-serif;
+    font-size:15px;line-height:1.6;
+  }
+  header{
+    background:linear-gradient(135deg,#26425F,#31597E);color:#fff;
+    padding:22px 16px 20px;text-align:center;
+  }
+  header h1{margin:0;font-size:19px;letter-spacing:2px;font-weight:700}
+  header p{margin:6px 0 0;font-size:12.5px;color:#C7D6E4;letter-spacing:.5px}
+  main{max-width:920px;margin:0 auto;padding:14px 12px 60px}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:14px;margin-bottom:14px;box-shadow:0 1px 3px rgba(38,66,95,.05)}
+  .field{margin-bottom:14px}
+  .field:last-child{margin-bottom:0}
+  .label{font-size:13.5px;color:var(--ink);font-weight:600;margin-bottom:8px;display:flex;
+    align-items:center;gap:6px}
+  .label::before{content:"";width:3px;height:13px;background:var(--gold);border-radius:2px}
+
+  input[type=number]{
+    width:100%;padding:11px 12px;font-size:16px;border:1px solid var(--grid);
+    border-radius:9px;background:#FDFDFB;color:var(--text);outline:none;
+  }
+  input[type=number]:focus{border-color:var(--ink-soft);box-shadow:0 0 0 3px rgba(74,110,147,.12)}
+
+  .chip-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+  .chip-grid.six{grid-template-columns:repeat(6,1fr)}
+  .chip-grid.two{grid-template-columns:repeat(2,1fr)}
+  .chip{padding:9px 2px;text-align:center;border:1px solid var(--grid);border-radius:9px;
+    background:#FDFDFB;font-size:15px;color:var(--text);cursor:pointer;transition:.15s}
+  .chip.active{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+  .chip.two{font-size:14px}
+
+  .btn{width:100%;padding:13px;border:none;border-radius:10px;font-size:16px;font-weight:600;
+    background:var(--red);color:#fff;cursor:pointer;transition:.18s;
+    box-shadow:0 3px 10px rgba(140,58,50,.25)}
+  .btn:active{transform:translateY(1px)}
+  .btn:disabled{opacity:.6;cursor:not-allowed}
+
+  .hint{font-size:12px;color:var(--muted);margin-top:8px}
+
+  .result{margin-top:16px}
+  .rtitle{font-size:16px;font-weight:700;color:var(--ink);text-align:center;
+    padding-bottom:10px;margin-bottom:12px;border-bottom:2px solid var(--gold)}
+  .zodiac-line{font-size:15.5px;line-height:1.9;color:var(--text);
+    background:#FFFDF7;border-left:4px solid var(--gold);border-radius:0 8px 8px 0;
+    padding:12px 14px;margin:0}
+  .sec-title{font-size:15px;font-weight:700;color:var(--green);margin:0 0 8px;
+    display:flex;align-items:center;gap:7px}
+  .sec-title.blue{color:var(--ink)}
+  .sec-title::before{content:"◆";font-size:11px}
+
+  .table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:8px;
+    border:1px solid var(--grid)}
+  table{border-collapse:collapse;width:100%;min-width:680px;font-size:12.5px}
+  th{background:var(--red);color:#FBF4E4;font-weight:600;padding:8px 5px;
+    white-space:nowrap;border:1px solid rgba(255,255,255,.12)}
+  th.green{background:var(--green)}
+  td{padding:6px 5px;text-align:center;border:1px solid var(--grid);
+    white-space:nowrap;color:var(--text)}
+  tbody tr:nth-child(even){background:var(--row-alt)}
+  td.first{background:#EFEFEA;color:var(--ink);font-weight:600}
+  td.bad{color:#B23A2F}
+  td.bad-bg{background:#FBEDEB;color:#B23A2F}
+  td.good{color:#1F7A52}
+  td.muted{color:var(--muted)}
+
+  .jishi-wrap table{min-width:760px;font-size:12px}
+  .jishi-wrap th{background:var(--ink)}
+  .jishi-wrap td.hd{background:#EFEFEA;color:var(--ink);font-weight:600}
+  .jishi-wrap td.star-good{background:#EAF4EC}
+  .jishi-wrap td.star-bad{background:#F4F5F6;color:var(--muted)}
+
+  .legend{font-size:12px;color:var(--muted);margin-top:9px;display:flex;
+    flex-wrap:wrap;gap:14px}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+  .dot.g{background:#1F7A52}.dot.b{background:#C4CAD1}
+
+  .month-card{margin-bottom:16px}
+  .month-head{font-size:16px;font-weight:700;color:var(--ink);text-align:center;
+    padding:4px 0 10px;border-bottom:1.5px solid var(--soft);margin-bottom:12px}
+  .block{margin-bottom:16px}
+  .block:last-child{margin-bottom:0}
+  .block-head{display:flex;align-items:center;justify-content:space-between;
+    margin-bottom:8px}
+  .block-head .t{font-size:14.5px;font-weight:700;color:var(--green);
+    display:flex;align-items:center;gap:6px}
+  .block-head .t::before{content:"◆";font-size:10px}
+
+  .dl-bar{position:sticky;top:8px;z-index:5;display:flex;gap:10px;margin-bottom:14px}
+  .dl-bar a{flex:1;text-align:center;text-decoration:none;padding:12px;border-radius:10px;
+    font-size:15px;font-weight:600;background:var(--green);color:#fff;
+    box-shadow:0 3px 10px rgba(46,110,82,.25)}
+  .dl-bar a.ghost{background:#fff;color:var(--ink);border:1px solid var(--grid);
+    box-shadow:none}
+
+  .loading{text-align:center;padding:34px 0;color:var(--ink-soft);font-size:14.5px}
+  .spinner{width:26px;height:26px;border:3px solid var(--soft);border-top-color:var(--red);
+    border-radius:50%;margin:0 auto 12px;animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .error{background:#FBEDEB;color:#B23A2F;border:1px solid #F0D5D1;border-radius:10px;
+    padding:13px;font-size:13.5px;text-align:center}
+  .empty{color:var(--muted);font-size:13.5px;text-align:center;padding:10px}
+
+  footer{text-align:center;font-size:12px;color:var(--muted);padding:0 12px 28px}
+  footer a{color:var(--ink-soft);text-decoration:none}
+
+  @media (min-width:720px){
+    header{padding:30px 16px 26px}
+    header h1{font-size:23px}
+    .chip-grid{grid-template-columns:repeat(12,1fr)}
+    .chip-grid.six{grid-template-columns:repeat(12,1fr)}
+    .chip{padding:10px 2px}
+    table{font-size:13px}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>结婚吉日测算</h1>
+  <p>大利月 · 忌三相 · 每日吉时 · 吉日一览</p>
+</header>
+
+<main>
+  <div class="card">
+    <div class="field">
+      <div class="label">结婚年份</div>
+      <input type="number" id="p-year" min="1900" max="2100" step="1" inputmode="numeric">
+    </div>
+    <div class="field">
+      <div class="label">女方属相</div>
+      <div class="chip-grid six" id="p-zodiac"></div>
+    </div>
+    <div class="field">
+      <div class="label">女方是否有兄弟</div>
+      <div class="chip-grid two" id="p-brother">
+        <div class="chip two active" data-v="0">无兄弟</div>
+        <div class="chip two" data-v="1">有兄弟</div>
+      </div>
+    </div>
+    <button class="btn" id="p-submit">开始测算</button>
+    <div class="hint">输出该属相的择吉要点、每日吉时，以及两个大利月的吉日，并可下载 PDF。</div>
+  </div>
+  <div class="result" id="p-result"></div>
+</main>
+
+<footer>
+  <a href="/login">管理入口</a>
+</footer>
+
+<script>
+const ZODIACS = ["鼠","牛","虎","兔","龙","蛇","马","羊","猴","鸡","狗","猪"];
+const THIS_YEAR = new Date().getFullYear();
+const $ = (id) => document.getElementById(id);
+
+let XIONG = ["妖星","或星","禾刀","卜木","角巳","立早"];
+let GOOD_STARS = ["青龙","明堂","金匮","天德","玉堂","司命"];
+
+function esc(s){
+  return String(s==null?"":s)
+    .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+function cellClass(colName, val, xiong, goodStars){
+  if(colName==="杨公日"||colName==="月忌日") return val==="忌" ? "bad-bg" : "";
+  if(colName==="亥不嫁娶") return val==="亥" ? "bad" : "";
+  if(colName==="黄黑道"){
+    if(val.includes("不可")) return "bad";
+    return (val.includes("黄")||val.includes("可")) ? "good" : "muted";
+  }
+  if(colName==="金符经") return xiong.includes(val) ? "muted" : "good";
+  return "";
+}
+function dataTable(headers, rows, kind, xiong){
+  let h = '<div class="table-wrap"><table><thead><tr>';
+  headers.forEach((c)=>{ h += `<th class="${kind==='good'?'green':''}">${esc(c)}</th>`; });
+  h += '</tr></thead><tbody>';
+  if(!rows.length){
+    h += `<tr><td colspan="${headers.length}" class="empty">本月无合适日期</td></tr>`;
+  }
+  rows.forEach(r=>{
+    h += '<tr>';
+    r.forEach((v,i)=>{
+      const cls = [i===0?"first":"", cellClass(headers[i], v, xiong, GOOD_STARS)]
+        .filter(Boolean).join(" ");
+      h += `<td class="${cls}">${esc(v)}</td>`;
+    });
+    h += '</tr>';
+  });
+  return h + '</tbody></table></div>';
+}
+function jishiTable(jishi){
+  if(!jishi || !jishi.header || !jishi.header.length) return '<div class="empty">暂无每日吉时数据</div>';
+  let h = '<div class="table-wrap jishi-wrap"><table><thead><tr>';
+  jishi.header.forEach((c)=>{
+    h += `<th>${esc(c).replace(/\n/g,"<br>")}</th>`;
+  });
+  h += '</tr></thead><tbody>';
+  jishi.rows.forEach(r=>{
+    h += '<tr>';
+    r.forEach((v,i)=>{
+      if(i===0){ h += `<td class="hd">${esc(v)}</td>`; return; }
+      const good = GOOD_STARS.includes(String(v).trim());
+      h += `<td class="${good?'star-good':'star-bad'}">${esc(v)}</td>`;
+    });
+    h += '</tr>';
+  });
+  return h + '</tbody></table></div>';
+}
+const LEGEND = `<div class="legend">
+  <span><i class="dot g"></i>吉时：青龙 · 明堂 · 金匮 · 天德 · 玉堂 · 司命</span>
+  <span><i class="dot b"></i>其余为黑道凶时</span></div>`;
+
+function monthCard(m, headers, xiong){
+  return `<div class="card month-card">
+      <div class="month-head">${esc(m.month_name)}为属相${m.zodiacs.map(esc).join("、")}的大利月</div>
+      <div class="block">
+        <div class="block-head"><div class="t">${esc(m.month_name)}合适日期（吉日）</div></div>
+        ${dataTable(headers, m.auspicious, 'good', xiong)}
+      </div>
+    </div>`;
+}
+
+function buildChips(container, values, activeValue){
+  container.innerHTML = values.map(v =>
+    `<div class="chip ${v===activeValue?'active':''}" data-v="${esc(v)}">${esc(v)}</div>`
+  ).join("");
+}
+function bindChipGroup(container){
+  container.addEventListener("click", e=>{
+    const c = e.target.closest(".chip");
+    if(!c) return;
+    container.querySelectorAll(".chip").forEach(x=>x.classList.remove("active"));
+    c.classList.add("active");
+  });
+}
+function chipValue(container){
+  const c = container.querySelector(".chip.active");
+  return c ? c.dataset.v : "";
+}
+
+async function api(url){
+  const r = await fetch(url);
+  if(!r.ok){
+    let msg = "请求失败（" + r.status + "）";
+    try{ const j = await r.json(); if(j.error) msg = j.error; }catch(e){}
+    throw new Error(msg);
+  }
+  return r.json();
+}
+const loading = '<div class="loading"><div class="spinner"></div>正在测算，请稍候…</div>';
+const fail = (m) => '<div class="error">' + esc(m) + '</div>';
+
+function applyMeta(d){
+  if(Array.isArray(d.nine_stars_xiong)) XIONG = d.nine_stars_xiong;
+  if(Array.isArray(d.good_stars) && d.good_stars.length) GOOD_STARS = d.good_stars;
+}
+
+async function submitPerson(){
+  const year = parseInt($("p-year").value, 10);
+  const z = chipValue($("p-zodiac"));
+  const brother = chipValue($("p-brother")) === "1" ? "1" : "0";
+  const box = $("p-result");
+  if(!z){ box.innerHTML = fail("请选择女方属相"); return; }
+  if(!year){ box.innerHTML = fail("请输入结婚年份"); return; }
+  $("p-submit").disabled = true;
+  box.innerHTML = loading;
+  try{
+    const d = await api(`/api/person?year=${year}&zodiac=${encodeURIComponent(z)}&brother=${brother}`);
+    applyMeta(d);
+    const pdf = `/api/person/pdf?year=${year}&zodiac=${encodeURIComponent(z)}&brother=${brother}`;
+    let h = `<div class="dl-bar">
+        <a href="${pdf}" download>下载 PDF</a>
+        <a class="ghost" href="${pdf}" target="_blank" rel="noopener">在线预览</a>
+      </div>`;
+    h += `<div class="rtitle">${esc(year)}年 · 属相${esc(z)}择吉结果</div>`;
+    h += `<div class="card"><div class="sec-title blue">择吉要点</div>
+        <p class="zodiac-line">${esc(d.line)}</p></div>`;
+    h += `<div class="card"><div class="sec-title blue">每日吉时</div>
+        ${jishiTable(d.jishi)}${LEGEND}</div>`;
+    d.months.forEach(m => { h += monthCard(m, d.headers, XIONG); });
+    box.innerHTML = h;
+  }catch(e){
+    box.innerHTML = fail(e.message || "测算失败，请重试");
+  }finally{
+    $("p-submit").disabled = false;
+  }
+}
+
+buildChips($("p-zodiac"), ZODIACS, "鼠");
+bindChipGroup($("p-zodiac"));
+bindChipGroup($("p-brother"));
+$("p-year").value = THIS_YEAR;
+$("p-submit").onclick = submitPerson;
+</script>
+</body>
+</html>

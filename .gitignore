@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# 运行期数据（口令、生成物）
+data/
+.zeji_secret
+
+# 本地记录
+.workbuddy/
+my_marry_project/
+
+# 环境变量
+.env

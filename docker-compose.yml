@@ -1,0 +1,25 @@
+services:
+  zeji:
+    build: .
+    image: zeji:latest
+    container_name: zeji
+    ports:
+      - "8000:8000"
+    environment:
+      TZ: Asia/Shanghai
+      PORT: "8000"
+      # 登录口令：可在此写死，或用 .env 里的 ZEJI_PASSWORD，或留空读 config.ini / 自动生成
+      ZEJI_PASSWORD: "${ZEJI_PASSWORD:-}"
+    volumes:
+      # 持久化签名密钥，避免容器重建后登录态失效
+      - ./data:/app/data
+      # 若想把本地 config.ini 挂进容器，取消下面这行注释
+      # - ./config.ini:/app/config.ini:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

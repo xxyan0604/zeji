@@ -1,0 +1,30 @@
+# 版本控制 / 本地环境
+.git
+.gitignore
+.venv
+.workbuddy
+my_marry_project
+
+# 运行期数据与本地配置（口令，不应打进镜像）
+data
+config.ini
+.zeji_secret
+.env
+
+# Python 缓存
+__pycache__
+*.py[cod]
+
+# 参考案例与生成产物（运行不需要）
+*.pdf
+
+# 文档与镜像自身
+*.md
+Dockerfile
+docker-compose.yml
+.dockerignore
+deploy
+
+# 杂项
+*.log
+.DS_Store

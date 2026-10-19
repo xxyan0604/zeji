@@ -22,6 +22,7 @@ logs
 tests
 docs
 deploy
+dist
 start.bat
 *.bat
 *.ps1

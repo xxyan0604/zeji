@@ -27,6 +27,7 @@ DEFAULTS = {
     "jishi_file": "jishi.xlsx",
     "cache_dir": "",
     "secret_file": "data/secret.json",
+    "kb_file": "data/kb.json",
     # LLM（DeepSeek，OpenAI 兼容接口）
     "llm_enabled": "true",
     "llm_api_key": "",
@@ -36,6 +37,7 @@ DEFAULTS = {
     "llm_max_tokens": "700",
     "llm_extract": "true",
     "llm_rephrase": "true",
+    "llm_kb": "true",
     # 访问日志
     "log_enabled": "true",
     "log_file": "logs/access.log",
@@ -92,6 +94,7 @@ def _read_ini(base_dir):
         "files": {
             "jishi_file": DEFAULTS["jishi_file"],
             "cache_dir": DEFAULTS["cache_dir"],
+            "kb_file": DEFAULTS["kb_file"],
         },
         "llm": {
             "enabled": DEFAULTS["llm_enabled"],
@@ -102,6 +105,7 @@ def _read_ini(base_dir):
             "max_tokens": DEFAULTS["llm_max_tokens"],
             "extract": DEFAULTS["llm_extract"],
             "rephrase": DEFAULTS["llm_rephrase"],
+            "kb": DEFAULTS["llm_kb"],
         },
         "logs": {
             "enabled": DEFAULTS["log_enabled"],
@@ -160,6 +164,9 @@ def load_config(base_dir):
         "secret_file": _abspath(base_dir,
                                 os.environ.get("ZEJI_SECRET_FILE"),
                                 DEFAULTS["secret_file"]),
+        "kb_file": _abspath(base_dir,
+                            os.environ.get("ZEJI_KB_FILE") or get("files", "kb_file"),
+                            DEFAULTS["kb_file"]),
         # llm
         "llm_enabled": _to_bool(os.environ.get("ZEJI_LLM_ENABLED")
                                 or get("llm", "enabled"), True),
@@ -180,6 +187,7 @@ def load_config(base_dir):
                                 or get("llm", "extract"), True),
         "llm_rephrase": _to_bool(os.environ.get("ZEJI_LLM_REPHRASE")
                                  or get("llm", "rephrase"), True),
+        "llm_kb": _to_bool(os.environ.get("ZEJI_LLM_KB") or get("llm", "kb"), True),
         # logs
         "log_enabled": _to_bool(os.environ.get("ZEJI_LOG_ENABLED")
                                 or get("logs", "enabled"), True),

@@ -1,8 +1,9 @@
 """DeepSeek 客户端（OpenAI 兼容 /chat/completions）。
 
-只承担两件事：
+只承担三件事：
   1. 从自然语言中抽取槽位（年份 / 属相 / 是否有兄弟）；
-  2. 把规则引擎算好的事实改写成更自然的话术。
+  2. 把规则引擎算好的事实改写成更自然的话术；
+  3. 依据传入的知识库片段回答民俗释义问题（片段由 src/kb.py 检索得到）。
 
 本模块不判断吉凶、不生成日期。任何异常都会抛出 LLMError，由调用方降级到规则引擎。
 """
@@ -33,6 +34,15 @@ _REPHRASE_SYSTEM = (
     "硬性要求：只能使用事实中出现的年份、月份、日期、属相、方位和房间，不得新增或修改"
     "任何日期和数字；不得添加事实中没有的吉日、规则解释或民俗说法；必须保留事实中列出的"
     "所有吉日；不用 markdown、不用列表符号、不用引号包裹；不超过 180 字；直接输出正文。"
+)
+
+_KB_SYSTEM = (
+    "你是婚嫁择吉助手的知识问答员。只能依据下面给出的「知识库资料」回答用户问题。"
+    "硬性要求：1) 不得引入资料之外的说法、数字或日期；2) 资料里没有的内容，直接说明"
+    "「知识库里暂时没有这条，我可以先帮你测算吉日」，不要编造；3) 涉及「哪天是吉日」"
+    "「我该选哪天」时，说明吉日要按女方属相和年份逐日计算，并请用户先提供信息；"
+    "4) 语气平和，说明这是传统民俗参考、不构成决策建议；"
+    "5) 不用 markdown，不超过 220 字，直接输出正文。"
 )
 
 
@@ -196,6 +206,35 @@ class DeepSeekClient:
         text = (result["content"] or "").strip()
         if not text:
             raise LLMError("模型返回空文本")
+        return {"text": text, "usage": result["usage"], "latency_ms": result["latency_ms"]}
+
+    def answer(self, question, snippets):
+        """基于知识库片段作答（轻量 RAG）。
+
+        snippets: [{"title": "...", "text": "..."}]
+        只负责组织语言，事实来源仍是传入的片段；由调用方决定是否采用。
+        """
+        if not snippets:
+            raise LLMError("没有可用的知识库片段")
+
+        blocks = []
+        for index, item in enumerate(snippets[:5], 1):
+            blocks.append(f"[{index}] {item.get('title', '')}\n{item.get('text', '')}")
+        user = ("知识库资料：\n" + "\n\n".join(blocks) + f"\n\n用户问题：{question}")
+
+        result = self._chat(
+            [
+                {"role": "system", "content": _KB_SYSTEM},
+                {"role": "user", "content": user},
+            ],
+            temperature=0.3,
+            max_tokens=500,
+        )
+        text = (result["content"] or "").strip()
+        if not text:
+            raise LLMError("模型返回空文本")
+        if len(text) > 900:
+            text = text[:900].rstrip() + "…"
         return {"text": text, "usage": result["usage"], "latency_ms": result["latency_ms"]}
 
 

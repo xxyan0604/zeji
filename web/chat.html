@@ -289,9 +289,9 @@ function renderResult(r){
     h += "</div>";
   });
 
+  // 公开页不提供 PDF 下载入口（下载需登录后在管理台操作）
   h += `<div class="actions">
-      <a class="primary" href="${esc(r.pdf)}" download>下载 PDF</a>
-      <a class="ghost" href="${esc(r.detail)}" target="_blank" rel="noopener">完整表格</a>
+      <a class="primary" href="${esc(r.detail)}" target="_blank" rel="noopener">查看完整表格</a>
     </div>
     <p class="disc">以上为传统民俗参考，不构成决策建议。所有日期均为农历。</p>`;
 

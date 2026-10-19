@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#26425F">
+<title>择吉历法 · 知识库</title>
+<style>
+  :root{
+    --paper:#FCFAF5; --ink:#26425F; --ink-soft:#4A6E93; --gold:#C29B3C;
+    --soft:#E8DDBB; --red:#8C3A32; --green:#2E6E52;
+    --text:#2E3A45; --muted:#98A2AC; --line:#E3E7EC; --card:#FFFFFF;
+    --grid:#DCE2E8; --row-alt:#F7F8FA;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{
+    margin:0;background:var(--paper);color:var(--text);
+    font-family:"Microsoft YaHei","PingFang SC","Hiragino Sans GB","Source Han Sans SC",sans-serif;
+    font-size:15px;line-height:1.6;
+  }
+  header{
+    background:linear-gradient(135deg,#26425F,#31597E);color:#fff;
+    padding:22px 16px 20px;text-align:center;position:relative;
+  }
+  header h1{margin:0;font-size:19px;letter-spacing:2px;font-weight:700}
+  header p{margin:6px 0 0;font-size:12.5px;color:#C7D6E4;letter-spacing:.5px}
+  .logout{position:absolute;top:16px;right:14px;font-size:12.5px;color:#C7D6E4;
+    background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);
+    border-radius:16px;padding:5px 12px;cursor:pointer}
+  .nav{position:absolute;top:16px;right:108px;font-size:12.5px;color:#C7D6E4;
+    background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);
+    border-radius:16px;padding:5px 12px;text-decoration:none}
+  main{max-width:920px;margin:0 auto;padding:14px 12px 60px}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:14px;margin-bottom:14px;box-shadow:0 1px 3px rgba(38,66,95,.05)}
+  .card-title{font-size:14.5px;font-weight:700;color:var(--ink);margin:0 0 10px;
+    display:flex;align-items:center;gap:6px}
+  .card-title::before{content:"◆";color:var(--gold);font-size:10px}
+  .hint{font-size:12.5px;color:var(--muted);line-height:1.6;margin:6px 0 0}
+
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
+  .stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 8px;
+    text-align:center;box-shadow:0 1px 3px rgba(38,66,95,.05)}
+  .stat b{display:block;font-size:19px;color:var(--red);line-height:1.3}
+  .stat span{font-size:11.5px;color:var(--muted)}
+
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+  .toolbar input[type=text], .toolbar input[type=search]{
+    flex:1;min-width:160px;padding:10px 12px;font-size:15px;border:1px solid var(--grid);
+    border-radius:9px;background:#FDFDFB;color:var(--text);outline:none}
+  .toolbar input:focus{border-color:var(--ink-soft);box-shadow:0 0 0 3px rgba(74,110,147,.12)}
+  .btn{padding:10px 14px;border:none;border-radius:9px;background:var(--red);color:#fff;
+    font-size:14.5px;font-weight:600;cursor:pointer;font-family:inherit}
+  .btn.ghost{background:#fff;color:var(--ink);border:1px solid var(--grid)}
+  .btn.small{padding:6px 11px;font-size:13px;border-radius:8px}
+  .btn:active{transform:translateY(1px)}
+  .btn:disabled{opacity:.6;cursor:not-allowed}
+
+  .item{border:1px solid var(--line);border-radius:10px;padding:11px 12px;margin-bottom:9px;
+    background:#FDFDFB}
+  .item:last-child{margin-bottom:0}
+  .item-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+  .item-title{font-size:15px;font-weight:700;color:var(--ink)}
+  .item-ops{display:flex;gap:6px;flex-shrink:0}
+  .aliases{margin:6px 0 0;display:flex;flex-wrap:wrap;gap:5px}
+  .alias{font-size:11.5px;color:var(--ink-soft);background:#EEF3F8;border-radius:20px;
+    padding:2px 9px}
+  .item-text{margin:8px 0 0;font-size:13.5px;color:var(--text);white-space:pre-wrap;
+    word-break:break-word}
+  .item-meta{margin:8px 0 0;font-size:11.5px;color:var(--muted);
+    display:flex;gap:10px;flex-wrap:wrap}
+  .clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;
+    overflow:hidden;cursor:pointer}
+
+  .field{margin-bottom:12px}
+  .label{font-size:13.5px;color:var(--ink);font-weight:600;margin-bottom:6px;display:block}
+  .field input[type=text], .field textarea{
+    width:100%;padding:10px 12px;font-size:15px;border:1px solid var(--grid);
+    border-radius:9px;background:#FDFDFB;color:var(--text);outline:none;font-family:inherit}
+  .field textarea{min-height:150px;resize:vertical;line-height:1.65}
+  .field input:focus, .field textarea:focus{border-color:var(--ink-soft);
+    box-shadow:0 0 0 3px rgba(74,110,147,.12)}
+
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  select{padding:9px 10px;font-size:14.5px;border:1px solid var(--grid);border-radius:9px;
+    background:#FDFDFB;color:var(--text);font-family:inherit}
+  input[type=file]{font-size:13px;max-width:100%}
+
+  .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);
+    background:rgba(38,66,95,.94);color:#fff;font-size:14px;padding:10px 18px;
+    border-radius:22px;opacity:0;pointer-events:none;transition:.25s;z-index:50}
+  .toast.show{opacity:1;bottom:38px}
+  .empty{text-align:center;color:var(--muted);font-size:13.5px;padding:22px 0}
+
+  dialog{border:none;border-radius:14px;padding:0;max-width:640px;width:92%;
+    box-shadow:0 12px 40px rgba(38,66,95,.28)}
+  dialog::backdrop{background:rgba(20,32,44,.45)}
+  .dlg-body{padding:16px 16px 6px}
+  .dlg-foot{display:flex;justify-content:flex-end;gap:8px;padding:6px 16px 16px}
+
+  @media (max-width:520px){
+    .stats{grid-template-columns:repeat(2,1fr)}
+  }
+</style>
+</head>
+<body>
+<header>
+  <button class="logout" id="logout">退出登录</button>
+  <a class="nav" href="/admin">管理台</a>
+  <h1>择吉历法 · 知识库</h1>
+  <p>对话问答的民俗释义来源</p>
+</header>
+
+<main>
+  <div class="stats" id="stats"></div>
+
+  <div class="card">
+    <p class="card-title">条目列表</p>
+    <div class="toolbar">
+      <input type="search" id="q" placeholder="搜索标题 / 别名 / 正文">
+      <button class="btn" id="new-btn">新增条目</button>
+      <a class="btn ghost" href="/api/admin/kb/export">导出 md</a>
+    </div>
+    <div id="list"><div class="empty">加载中…</div></div>
+  </div>
+
+  <div class="card">
+    <p class="card-title">导入知识文档</p>
+    <div class="field">
+      <label class="label">选择文件（.md / .txt / .json，不超过 3MB）</label>
+      <input type="file" id="file" accept=".md,.markdown,.txt,.json">
+    </div>
+    <div class="field">
+      <label class="label">或直接粘贴文本</label>
+      <textarea id="paste" placeholder="## 术语名&#10;别名：别名一、别名二&#10;&#10;正文，可以多行。"></textarea>
+    </div>
+    <div class="row">
+      <select id="mode">
+        <option value="merge">合并（同标题覆盖，其余保留）</option>
+        <option value="replace">覆盖（清空后只保留本次导入）</option>
+      </select>
+      <button class="btn" id="import-btn">导入</button>
+      <button class="btn ghost" id="tpl-btn">下载模板</button>
+    </div>
+    <p class="hint">
+      格式：用 <code>##</code> 起标题，下一行写「别名：a、b」，其余为正文；没有标题时整篇作为一条。
+      导出的 md 可直接编辑后再导入。知识库只回答「这个词是什么意思」，
+      「哪天是吉日」仍由测算规则逐日计算，不受知识库影响。
+    </p>
+  </div>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<dialog id="dlg">
+  <form method="dialog" id="dlg-form">
+    <div class="dlg-body">
+      <p class="card-title" id="dlg-title">新增条目</p>
+      <div class="field">
+        <label class="label" for="f-title">标题（必填）</label>
+        <input type="text" id="f-title" maxlength="60" placeholder="如：杨公日">
+      </div>
+      <div class="field">
+        <label class="label" for="f-aliases">别名（用顿号或逗号分隔，用于匹配用户问法）</label>
+        <input type="text" id="f-aliases" placeholder="如：杨公忌日、杨公十三忌">
+      </div>
+      <div class="field">
+        <label class="label" for="f-text">正文（必填）</label>
+        <textarea id="f-text" maxlength="4000" placeholder="解释这个术语的含义与本工具的判定方式"></textarea>
+      </div>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn ghost" value="cancel" id="dlg-cancel">取消</button>
+      <button class="btn" value="save" id="dlg-save">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g,
+  (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+let ENTRIES = [];
+let EDIT_ID = null;
+let LIMITS = {};
+
+function toast(msg){
+  const el = $("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.remove("show"), 2200);
+}
+
+async function api(url, opts){
+  const r = await fetch(url, Object.assign({ credentials: "same-origin" }, opts || {}));
+  if (r.status === 401) { location.replace("/login?next=/admin/kb"); throw new Error("未登录"); }
+  let data = null;
+  try { data = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error((data && data.error) || ("请求失败 " + r.status));
+  return data;
+}
+
+function fmtTime(text){
+  if (!text) return "—";
+  return String(text).replace("T", " ").slice(0, 19);
+}
+
+function renderStats(info){
+  $("stats").innerHTML = `
+    <div class="stat"><b>${info.count || 0}</b><span>条目</span></div>
+    <div class="stat"><b>${info.aliases || 0}</b><span>别名</span></div>
+    <div class="stat"><b>${info.chars || 0}</b><span>正文字数</span></div>
+    <div class="stat"><b>${((info.size || 0) / 1024).toFixed(1)}</b><span>文件 KB</span></div>`;
+}
+
+function render(){
+  const q = $("q").value.trim().toLowerCase();
+  const rows = ENTRIES.filter((e) => {
+    if (!q) return true;
+    return (e.title + " " + (e.aliases || []).join(" ") + " " + e.text).toLowerCase().includes(q);
+  });
+
+  if (!rows.length){
+    $("list").innerHTML = '<div class="empty">没有匹配的条目</div>';
+    return;
+  }
+
+  $("list").innerHTML = rows.map((e) => `
+    <div class="item" data-id="${esc(e.id)}">
+      <div class="item-head">
+        <div class="item-title">${esc(e.title)}</div>
+        <div class="item-ops">
+          <button class="btn ghost small" data-act="edit">编辑</button>
+          <button class="btn ghost small" data-act="del">删除</button>
+        </div>
+      </div>
+      ${(e.aliases || []).length
+        ? `<div class="aliases">${e.aliases.map((a) => `<span class="alias">${esc(a)}</span>`).join("")}</div>`
+        : ""}
+      <div class="item-text clamp" data-act="expand">${esc(e.text)}</div>
+      <div class="item-meta">
+        <span>来源：${esc(e.source || "—")}</span>
+        <span>更新：${esc(fmtTime(e.updated))}</span>
+      </div>
+    </div>`).join("");
+}
+
+async function load(){
+  try{
+    const d = await api("/api/admin/kb");
+    ENTRIES = d.entries || [];
+    LIMITS = d.limits || {};
+    renderStats(d.info || {});
+    render();
+  }catch(e){
+    $("list").innerHTML = '<div class="empty">' + esc(e.message) + "</div>";
+  }
+}
+
+$("list").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("[data-act]");
+  if (btn && btn.dataset.act === "expand"){
+    btn.classList.toggle("clamp");
+    return;
+  }
+  const item = ev.target.closest(".item");
+  if (!btn || !item) return;
+  const id = item.dataset.id;
+  const entry = ENTRIES.find((x) => x.id === id);
+  if (!entry) return;
+
+  if (btn.dataset.act === "edit") openDlg(entry);
+  if (btn.dataset.act === "del"){
+    if (!confirm(`确定删除「${entry.title}」？删除后对话里将不再引用这条内容。`)) return;
+    try{
+      const d = await api("/api/admin/kb/" + encodeURIComponent(id), { method: "DELETE" });
+      ENTRIES = d.entries || [];
+      render();
+      toast("已删除");
+    }catch(e){ toast(e.message); }
+  }
+});
+
+function openDlg(entry){
+  EDIT_ID = entry ? entry.id : null;
+  $("dlg-title").textContent = entry ? "编辑条目" : "新增条目";
+  $("f-title").value = entry ? entry.title : "";
+  $("f-aliases").value = entry ? (entry.aliases || []).join("、") : "";
+  $("f-text").value = entry ? entry.text : "";
+  $("dlg").showModal();
+  $("f-title").focus();
+}
+
+$("new-btn").onclick = () => openDlg(null);
+$("q").oninput = render;
+
+$("dlg-save").onclick = async (ev) => {
+  ev.preventDefault();
+  const body = {
+    title: $("f-title").value.trim(),
+    aliases: $("f-aliases").value.trim(),
+    text: $("f-text").value.trim(),
+  };
+  if (!body.title || !body.text){ toast("标题和正文都不能为空"); return; }
+  const url = EDIT_ID ? "/api/admin/kb/" + encodeURIComponent(EDIT_ID) : "/api/admin/kb";
+  const method = EDIT_ID ? "PUT" : "POST";
+  try{
+    const d = await api(url, {
+      method: method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    ENTRIES = d.entries || [];
+    render();
+    $("dlg").close();
+    toast(EDIT_ID ? "已保存" : "已新增");
+  }catch(e){ toast(e.message); }
+};
+
+$("dlg-cancel").onclick = (ev) => { ev.preventDefault(); $("dlg").close(); };
+
+$("import-btn").onclick = async () => {
+  const mode = $("mode").value;
+  const file = $("file").files[0];
+  const paste = $("paste").value;
+  if (!file && !paste.trim()){ toast("请选择文件或粘贴文本"); return; }
+  if (mode === "replace" && !confirm("覆盖模式会清空现有全部条目，确定继续？")) return;
+
+  const btn = $("import-btn");
+  btn.disabled = true; btn.textContent = "导入中…";
+  try{
+    let d;
+    if (file){
+      const form = new FormData();
+      form.append("file", file);
+      form.append("mode", mode);
+      d = await api("/api/admin/kb/import", { method: "POST", body: form });
+    } else {
+      d = await api("/api/admin/kb/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: paste, mode: mode, source: "粘贴导入" }),
+      });
+    }
+    $("paste").value = "";
+    $("file").value = "";
+    await load();
+    const s = d.stats || {};
+    toast(`导入完成：新增 ${s.added || 0} 条，更新 ${s.updated || 0} 条`);
+  }catch(e){ toast(e.message); }
+  finally{ btn.disabled = false; btn.textContent = "导入"; }
+};
+
+$("tpl-btn").onclick = () => {
+  const text = ["## 术语名", "别名：别名一、别名二", "",
+    "这里写这个术语的含义，以及本工具是怎么判定的。", "",
+    "## 另一个术语", "正文可以有多行。"].join("\n");
+  const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "知识库模板.md";
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+$("logout").onclick = async () => {
+  try{ await fetch("/api/logout", { method: "POST", credentials: "same-origin" }); }catch(e){}
+  location.replace("/login");
+};
+
+load();
+</script>
+</body>
+</html>

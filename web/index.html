@@ -159,13 +159,13 @@
     </div>
     <button class="btn" id="p-submit">开始测算</button>
     <a class="btn alt" href="/chat">不想填表？用对话择吉 →</a>
-    <div class="hint">输出该属相的择吉要点、每日吉时，以及两个大利月的吉日，并可下载 PDF。</div>
+    <div class="hint">输出该属相的择吉要点、每日吉时，以及两个大利月的吉日，可直接在页面上查看。</div>
   </div>
   <div class="result" id="p-result"></div>
 </main>
 
 <footer>
-  <a href="/login">管理入口</a>
+  <span>本内容为传统民俗参考，不构成决策建议。</span>
 </footer>
 
 <script>
@@ -287,11 +287,8 @@ async function submitPerson(){
   try{
     const d = await api(`/api/person?year=${year}&zodiac=${encodeURIComponent(z)}&brother=${brother}`);
     applyMeta(d);
-    const pdf = `/api/person/pdf?year=${year}&zodiac=${encodeURIComponent(z)}&brother=${brother}`;
-    let h = `<div class="dl-bar">
-        <a href="${pdf}" download>下载 PDF</a>
-        <a class="ghost" href="${pdf}" target="_blank" rel="noopener">在线预览</a>
-      </div>`;
+    // 公开页不提供 PDF 下载入口（下载需登录后在管理台操作）
+    let h = "";
     h += `<div class="rtitle">${esc(year)}年 · 属相${esc(z)}择吉结果</div>`;
     h += `<div class="card"><div class="sec-title blue">择吉要点</div>
         <p class="zodiac-line">${esc(d.line)}</p></div>`;

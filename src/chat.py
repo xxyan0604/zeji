@@ -14,7 +14,7 @@ import re
 from collections import Counter
 from datetime import date
 
-from . import day, zodiac
+from . import day, kb, zodiac
 from .llm import LLMError
 
 ZODIACS = list(zodiac.ZODIAC_ORDER)
@@ -179,19 +179,23 @@ def _parse_year(text, today):
         # “1999年出生 / 99年生 / 1999年属兔”里的年份是出生年，不是婚年
         return bool(re.match(r"\s*年?\s*(出生|生人|生的|生|属)", text[pos:pos + 8]))
 
+    # 「1999年出生 / 1999年属兔」是出生年；「2027年属兔」指婚期。
+    # 无法从句式区分时，用年份与今年比较：小于今年按出生年跳过。
     for m in re.finditer(r"(?<!\d)((?:19|20)\d{2})(?!\d)", text):
-        if _birth_context(m.end()):
-            continue
         year = int(m.group(1))
-        if MIN_YEAR <= year <= MAX_YEAR:
-            return year
+        if not (MIN_YEAR <= year <= MAX_YEAR):
+            continue
+        if _birth_context(m.end()) and year < today.year:
+            continue
+        return year
 
     for m in re.finditer(r"([〇零○一二两三四五六七八九]{4})\s*年", text):
-        if _birth_context(m.end()):
-            continue
         year = int("".join(_CN_DIGIT[c] for c in m.group(1)))
-        if MIN_YEAR <= year <= MAX_YEAR:
-            return year
+        if not (MIN_YEAR <= year <= MAX_YEAR):
+            continue
+        if _birth_context(m.end()) and year < today.year:
+            continue
+        return year
 
     for word, delta in (("大后年", 3), ("后年", 2), ("明年", 1), ("来年", 1),
                         ("次年", 1), ("今年", 0), ("本年", 0), ("去年", -1)):
@@ -363,7 +367,7 @@ def _build_result(year, zodiac_name, brother):
         "sit": sit,
         "headers": list(day.HEADERS),
         "months": months,
-        "pdf": f"/api/person/pdf?year={year}&zodiac={zodiac_name}&brother={int(brother)}",
+        # 公开接口不下发下载链接：PDF 需登录后在管理台获取
         "detail": f"/?year={year}&zodiac={zodiac_name}&brother={int(brother)}",
     }
 
@@ -387,7 +391,7 @@ def _summary_text(result):
         "",
         f"忌三相：{'、'.join(result['clash'])}；上下车面向{result['car']}；"
         f"安床在{result['room']}，{result['sit']}。",
-        "以上日期均为农历。可以继续问「初六为什么是吉日」，或点下面的按钮看完整表格、下载 PDF。",
+        "以上日期均为农历。可以继续问「初六为什么是吉日」，或点下面的按钮看完整表格。",
     ]
     return "\n".join(lines)
 
@@ -417,13 +421,36 @@ def _quick_for(slots, today):
     return ["解释一下吉日规则", "重新测算"]
 
 
-def _match_term(text):
-    best = None
+def _builtin_entries():
+    """内置术语（知识库文件缺失时的兜底，也用于首次生成 kb.json）。"""
+    out = []
     for item in _TERMS:
-        for key in item["keys"]:
-            if key in text and (best is None or len(key) > len(best[1])):
+        entry = kb.normalize_entry(
+            {"title": item.get("title"), "aliases": list(item.get("keys") or []),
+             "text": item.get("text")},
+            source="内置",
+        )
+        if entry:
+            out.append(entry)
+    return out
+
+
+def _match_term(text, entries):
+    """按「最长命中」选条目：标题与别名都算。"""
+    best = None
+    for item in entries or []:
+        for key in [item.get("title", "")] + list(item.get("aliases") or []):
+            if key and key in text and (best is None or len(key) > len(best[1])):
                 best = (item, key)
     return best[0] if best else None
+
+
+_QUESTION_WORDS = ("什么", "为什么", "怎么", "如何", "哪些", "意思", "含义", "区别",
+                   "注意", "讲讲", "介绍", "吗", "呢", "能不能", "可以吗", "?", "？")
+
+
+def _looks_like_question(text):
+    return any(word in text for word in _QUESTION_WORDS)
 
 
 _MONTH_TOKEN_RE = re.compile(r"(十一|十二|十|正|一|二|三|四|五|六|七|八|九|冬|腊)月")
@@ -510,15 +537,29 @@ class ChatEngine:
     """
 
     def __init__(self, today=None, llm=None,
-                 use_llm_extract=True, use_llm_rephrase=True):
+                 use_llm_extract=True, use_llm_rephrase=True,
+                 kb_path=None, use_llm_kb=True):
         self.today = today or date.today()
         self.llm = llm
         self.use_llm_extract = bool(use_llm_extract)
         self.use_llm_rephrase = bool(use_llm_rephrase)
+        self.use_llm_kb = bool(use_llm_kb)
+        self.kb_path = kb_path          # 为 None 时用内置术语兜底
         self.last_meta = {}
 
     def _llm_ready(self):
         return bool(self.llm) and bool(getattr(self.llm, "enabled", False))
+
+    def _kb_entries(self):
+        """知识库条目；文件为空或读取失败时回退内置术语。"""
+        if self.kb_path:
+            try:
+                entries = kb.load(self.kb_path).get("entries") or []
+            except Exception:
+                entries = []
+            if entries:
+                return entries
+        return _builtin_entries()
 
     def respond(self, message="", slots=None):
         self.last_meta = {}
@@ -578,13 +619,20 @@ class ChatEngine:
                 return self._reply(self._explain_stats(updated), updated,
                                    ["解释一下吉日规则", "重新测算"])
 
-        term = _match_term(text)
+        # ---- 知识库：先按关键词命中，再按语义检索兜底 ----
+        entries = self._kb_entries()
+        term = _match_term(text, entries)
         if term and (any(k in text for k in ("什么", "意思", "含义", "解释", "为什么", "怎么",
                                             "讲讲", "介绍", "啥")) or len(text) <= 8):
             reply = f"【{term['title']}】\n{term['text']}"
             if not complete:
                 reply += f"\n\n{_ask_text(updated, self.today)}"
             return self._reply(reply, updated, _quick_for(updated, self.today))
+
+        if _looks_like_question(text):
+            kb_reply = self._answer_from_kb(text, entries, updated, complete)
+            if kb_reply:
+                return self._reply(kb_reply, updated, _quick_for(updated, self.today))
 
         # ---- 只给了年龄、没给属相：给出候选并追问 ----
         age = _parse_age(text)
@@ -644,6 +692,54 @@ class ChatEngine:
                            _quick_for(updated, self.today))
 
     # ---------- 内部 ----------
+
+    def _with_tail(self, body, slots, complete):
+        """知识库回答统一补免责声明（模型自己写了就不重复），信息不全时顺带追问。"""
+        reply = (body or "").strip()
+        if "不构成" not in reply and "民俗参考" not in reply:
+            reply += "\n\n" + _DISCLAIMER
+        if not complete:
+            reply += "\n\n" + _ask_text(slots, self.today)
+        return reply
+
+    def _answer_from_kb(self, text, entries, slots, complete):
+        """按知识库回答释义类问题；没检索到或有风险时返回 None，交给后面的流程。"""
+        hits = kb.search(text, entries, limit=3)
+        if not hits:
+            return None
+
+        titles = [hit["entry"]["title"] for hit in hits]
+        snippets = [{"title": hit["entry"]["title"], "text": hit["entry"]["text"]}
+                    for hit in hits]
+
+        if self._llm_ready() and self.use_llm_kb:
+            try:
+                out = self.llm.answer(text, snippets)
+                answer = (out.get("text") or "").strip()
+                if answer:
+                    self.last_meta["kb"] = {
+                        "mode": "llm",
+                        "hits": titles,
+                        "usage": out.get("usage"),
+                        "ms": out.get("latency_ms"),
+                    }
+                    return self._with_tail(answer, slots, complete)
+                self.last_meta["kb"] = {"mode": "llm", "hits": titles, "error": "空回复"}
+            except LLMError as exc:
+                self.last_meta["kb"] = {"mode": "llm", "hits": titles,
+                                        "error": str(exc)[:160]}
+
+        # 无模型或模型不可用：只有检索足够确定时才直接引用原文，避免答非所问
+        top = hits[0]
+        if top["score"] < kb.STRONG_SCORE:
+            self.last_meta["kb"] = {"mode": "skip", "hits": titles,
+                                    "top_score": top["score"]}
+            return None
+
+        self.last_meta["kb"] = {"mode": "direct", "hits": titles,
+                                "top_score": top["score"]}
+        body = f"【{top['entry']['title']}】\n{top['entry']['text']}"
+        return self._with_tail(body, slots, complete)
 
     def _maybe_rephrase(self, template, result):
         """让模型润色话术；任何事实偏差都退回模板。"""

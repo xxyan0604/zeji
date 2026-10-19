@@ -34,6 +34,7 @@ from src import access_log
 from src import config as appconf
 from src import day, pdf, zodiac
 from src import chat as chat_engine
+from src import kb as kb_store
 from src import llm as llm_mod
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -44,8 +45,10 @@ CONF = appconf.load_config(BASE_DIR)
 
 SECRET_FILE = CONF["secret_file"]
 CACHE_DIR = CONF["cache_dir"]
+KB_FILE = CONF["kb_file"]
 os.makedirs(CACHE_DIR, exist_ok=True)
 os.makedirs(os.path.dirname(SECRET_FILE), exist_ok=True)
+os.makedirs(os.path.dirname(KB_FILE), exist_ok=True)
 
 MIN_YEAR, MAX_YEAR = 1900, 2100
 COOKIE_NAME = CONF["cookie_name"]
@@ -72,7 +75,21 @@ if CONF["log_enabled"]:
     if ACCESS_LOG is None:
         print(f"警告：访问日志初始化失败，已跳过。请检查目录权限：{CONF['log_file']}")
 
+def _init_kb():
+    """首次启动时用内置术语生成知识库文件，之后完全交给管理台维护。"""
+    try:
+        if os.path.exists(KB_FILE):
+            return
+        entries = kb_store.seed(chat_engine._TERMS, source="内置")
+        kb_store.save(KB_FILE, {"version": 1, "updated": None, "entries": entries})
+    except OSError as exc:
+        print(f"警告：知识库文件初始化失败（{exc}），对话将回退到内置术语")
+
+
+_init_kb()
+
 print(f"LLM：{'已启用 ' + CONF['llm_model'] if LLM else '未启用（规则引擎）'}")
+print(f"知识库：{KB_FILE}")
 print(f"日志：{CONF['log_file']}（{CONF['log_max_bytes'] // 1024 // 1024}MB × "
       f"{CONF['log_backup_count']} 份）" if ACCESS_LOG else "日志：未启用")
 
@@ -325,7 +342,138 @@ def api_jishi():
 
 @app.get("/api/health")
 def api_health():
-    return jsonify({"status": "ok", "llm": bool(LLM), "log": ACCESS_LOG is not None})
+    return jsonify({"status": "ok", "llm": bool(LLM),
+                    "log": ACCESS_LOG is not None, "kb": os.path.exists(KB_FILE)})
+
+
+# ==================== 知识库（管理台维护） ====================
+# 知识库只解释民俗释义；“哪天是吉日”永远由 day.month_days() 计算。
+
+@app.get("/admin/kb")
+def page_kb():
+    if not _is_authed():
+        return redirect("/login?next=/admin/kb")
+    return _page("kb.html")
+
+
+@app.get("/api/admin/kb")
+@login_required
+def api_kb_list():
+    data = kb_store.load(KB_FILE)
+    return jsonify({
+        "entries": data["entries"],
+        "updated": data.get("updated"),
+        "info": kb_store.describe(KB_FILE, data),
+        "limits": {
+            "title": kb_store.MAX_TITLE,
+            "text": kb_store.MAX_TEXT,
+            "aliases": kb_store.MAX_ALIASES,
+            "entries": kb_store.MAX_ENTRIES,
+        },
+    })
+
+
+@app.post("/api/admin/kb")
+@login_required
+def api_kb_create():
+    payload = request.get_json(silent=True) or {}
+    data = kb_store.load(KB_FILE)
+    data, error = kb_store.upsert(data, payload, source="管理员")
+    if error:
+        return jsonify({"error": error}), 400
+    kb_store.save(KB_FILE, data)
+    g._log.update({"event": "kb", "action": "create", "title": payload.get("title")})
+    return jsonify({"ok": True, "entries": data["entries"]})
+
+
+@app.put("/api/admin/kb/<entry_id>")
+@login_required
+def api_kb_update(entry_id):
+    payload = request.get_json(silent=True) or {}
+    data = kb_store.load(KB_FILE)
+    data, error = kb_store.update(data, entry_id, payload, source="管理员")
+    if error:
+        return jsonify({"error": error}), 404 if error == "条目不存在" else 400
+    kb_store.save(KB_FILE, data)
+    g._log.update({"event": "kb", "action": "update", "id": entry_id})
+    return jsonify({"ok": True, "entries": data["entries"]})
+
+
+@app.delete("/api/admin/kb/<entry_id>")
+@login_required
+def api_kb_delete(entry_id):
+    data = kb_store.load(KB_FILE)
+    data, removed = kb_store.delete(data, entry_id)
+    if not removed:
+        return jsonify({"error": "条目不存在"}), 404
+    kb_store.save(KB_FILE, data)
+    g._log.update({"event": "kb", "action": "delete", "id": entry_id})
+    return jsonify({"ok": True, "entries": data["entries"]})
+
+
+@app.post("/api/admin/kb/import")
+@login_required
+def api_kb_import():
+    """导入知识文档：支持上传文件（.md/.txt/.json）或直接提交文本。"""
+    mode = (request.args.get("mode") or request.form.get("mode") or "merge").strip()
+    if mode not in ("merge", "replace"):
+        abort(400, description="导入模式只能是 merge 或 replace")
+
+    source, text = "", ""
+    uploaded = request.files.get("file")
+    if uploaded is not None and uploaded.filename:
+        source = uploaded.filename[:80]
+        raw = uploaded.read(3 * 1024 * 1024)
+        if len(raw) >= 3 * 1024 * 1024:
+            abort(400, description="文件过大，请控制在 3MB 以内")
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            text = raw.decode("gbk", "ignore")
+
+        if source.lower().endswith(".json"):
+            try:
+                incoming = json.loads(text)
+            except ValueError:
+                abort(400, description="JSON 文件解析失败")
+            rows = incoming.get("entries") if isinstance(incoming, dict) else incoming
+            parsed = [item for item in (kb_store.normalize_entry(r, source=source)
+                                        for r in (rows or [])) if item]
+            data = kb_store.load(KB_FILE)
+            data, stats = kb_store.merge(data, parsed, mode=mode)
+            stats = dict(stats, parsed=len(parsed))
+            error = None if parsed else "文件里没有可用条目"
+        else:
+            data = kb_store.load(KB_FILE)
+            data, stats, error = kb_store.import_text(
+                text, source=source, mode=mode, existing=data)
+    else:
+        payload = request.get_json(silent=True) or {}
+        text = str(payload.get("text") or "")
+        source = str(payload.get("source") or "粘贴导入")[:80]
+        data = kb_store.load(KB_FILE)
+        data, stats, error = kb_store.import_text(
+            text, source=source, mode=mode, existing=data)
+
+    if error:
+        return jsonify({"error": error}), 400
+
+    kb_store.save(KB_FILE, data)
+    g._log.update({"event": "kb", "action": "import", "mode": mode,
+                   "source": source, "stats": stats})
+    return jsonify({"ok": True, "stats": stats, "entries": data["entries"]})
+
+
+@app.get("/api/admin/kb/export")
+@login_required
+def api_kb_export():
+    """导出为可再次导入的 markdown 文本。"""
+    data = kb_store.load(KB_FILE)
+    text = kb_store.export_text(data["entries"])
+    resp = make_response(text)
+    resp.headers["Content-Type"] = "text/markdown; charset=utf-8"
+    resp.headers["Content-Disposition"] = "attachment; filename=kb.md"
+    return resp
 
 
 @app.get("/api/admin/logs")
@@ -418,6 +566,8 @@ def api_chat():
         llm=LLM,
         use_llm_extract=CONF["llm_extract"],
         use_llm_rephrase=CONF["llm_rephrase"],
+        kb_path=KB_FILE,
+        use_llm_kb=CONF["llm_kb"],
     )
     payload = engine.respond(message, slots or {})
 
@@ -427,6 +577,7 @@ def api_chat():
         "slots": payload.get("slots"),
         "llm": engine.last_meta,
         "llm_on": bool(LLM),
+        "kb": (engine.last_meta or {}).get("kb"),
     })
     return jsonify(payload)
 
@@ -453,6 +604,7 @@ def api_person():
 
 
 @app.get("/api/person/pdf")
+@login_required
 def api_person_pdf():
     year = _parse_year(request.args.get("year"))
     zodiac_name = _parse_zodiac(request.args.get("zodiac"))

@@ -70,6 +70,16 @@ class ChatSlotTest(unittest.TestCase):
         self.assertNotIn("year", r["slots"])
         self.assertEqual(r["slots"]["zodiac"], "兔")
 
+    def test_future_year_before_zodiac_is_wedding_year(self):
+        """「2027年属兔」指婚期，不是出生年。"""
+        r = self.engine.respond("2027年属兔，没有兄弟")
+        self.assertEqual(r["slots"], {"year": 2027, "zodiac": "兔", "brother": False})
+
+    def test_past_birth_year_with_relative_wedding_year(self):
+        r = self.engine.respond("我女朋友1999年属兔，想明年结婚")
+        self.assertEqual(r["slots"]["year"], 2027)
+        self.assertEqual(r["slots"]["zodiac"], "兔")
+
 
 class ChatResultTest(unittest.TestCase):
     """结果必须一字不差地来自 day.month_days()。"""

@@ -1,30 +1,44 @@
-# 版本控制 / 本地环境
+# ============================================================
+# 构建上下文排除清单：下面这些不会发送给 Docker daemon
+# 目的：镜像更小、构建更快，且不会把口令 / API Key 打进镜像
+# ============================================================
+
+# ---- 版本控制与本地环境 ----
 .git
 .gitignore
-.venv
 .workbuddy
 my_marry_project
+.venv
+venv
 
-# 运行期数据与本地配置（口令，不应打进镜像）
+# ---- 运行期数据与本地配置（含口令与 API Key，绝不能进镜像）----
 data
 config.ini
 .zeji_secret
 .env
+logs
 
-# Python 缓存
+# ---- 开发调试用，镜像里不需要 ----
+tests
+docs
+deploy
+start.bat
+*.bat
+*.ps1
+*.png
+*.pdf
+*.log
+
+# ---- Python 缓存 ----
 __pycache__
 *.py[cod]
+*.egg-info
 
-# 参考案例与生成产物（运行不需要）
-*.pdf
-
-# 文档与镜像自身
-*.md
+# ---- 镜像自身与文档 ----
 Dockerfile
 docker-compose.yml
 .dockerignore
-deploy
+*.md
 
-# 杂项
-*.log
+# ---- 杂项 ----
 .DS_Store

@@ -233,6 +233,9 @@ src/
 
 镜像已内置中文字体、Python 依赖与 gunicorn，服务器上无需再配环境。
 
+> 完整的镜像文件清单（哪些文件进镜像、哪些必须排除）与构建排障见
+> **[docs/DOCKER_BUILD.md](docs/DOCKER_BUILD.md)**。
+
 > **宿主机系统无关紧要**：镜像内部是 Debian 12（`python:3.12-slim-bookworm`），
 > 所以 Dockerfile 里用 `apt-get` 而不是 `yum`。宿主机是 **CentOS 7** 也能正常构建，
 > 只要求 Docker 版本 **>= 20.10**（本项目在 Docker **26.1.4** 上验证通过）。
@@ -249,11 +252,15 @@ docker build -t zeji:latest .
 ```bash
 docker run -d --name zeji -p 8000:8000 --restart unless-stopped \
   -e ZEJI_PASSWORD=你的口令 \
+  -e ZEJI_LLM_API_KEY=sk-你的DeepSeekKey \
   -v "$PWD/data:/app/data" \
+  -v "$PWD/logs:/app/logs" \
   zeji:latest
 ```
 
 访问 `http://服务器IP:8000/`（记得在云服务器安全组放行 8000 端口）。
+
+> 不传 `ZEJI_LLM_API_KEY` 也能正常跑，对话会自动降级为规则引擎（话术固定，但日期依然准确）。
 
 > `-e ZEJI_PASSWORD` 指定登录口令（优先级最高，覆盖镜像内配置）；`-v "$PWD/data:/app/data"`
 > 把签名密钥持久化到宿主机，容器重建后登录态不变。

@@ -1,20 +1,30 @@
+# ============================================================
 # 择吉历法 Web 服务镜像
-# 构建：docker build -t zeji:latest .
-# 运行：docker run -d -p 8000:8000 --name zeji --restart unless-stopped zeji:latest
 #
-# 说明：镜像内是 Debian（不是宿主机系统），所以下面用 apt-get 而非 yum。
-#   宿主机是 CentOS 7 也没关系，只要 Docker 版本 >= 20.10 即可（本项目在 26.1.4 上验证）。
+# 构建：docker build -t zeji:latest .
+#       国内服务器若 apt 超时：docker build --build-arg APT_MIRROR=mirrors.aliyun.com -t zeji:latest .
+# 运行：docker run -d --name zeji -p 8000:8000 \
+#         -v "$(pwd)/data:/app/data" -v "$(pwd)/logs:/app/logs" \
+#         -e ZEJI_PASSWORD=你的口令 -e ZEJI_LLM_API_KEY=sk-xxx \
+#         --restart unless-stopped zeji:latest
+#
+# 镜像内是 Debian 12（bookworm），与宿主机发行版无关，只要 Docker >= 20.10。
+# ============================================================
 
-# 固定 Debian 版本（bookworm = Debian 12），避免 slim 浮动标签日后漂移导致构建结果不一致
+# 固定小版本，避免 slim 浮动标签日后漂移导致构建结果不一致
 FROM python:3.12-slim-bookworm
 
-# 可选：构建时替换 Debian apt 源为国内镜像，解决国内网络下 apt-get update 超时/失败。
-#   默认留空 = 用官方源。国内服务器建议：
-#     docker build --build-arg APT_MIRROR=mirrors.aliyun.com -t zeji:latest .
-# 注意：这会把 Debian 官方源换成第三方镜像，存在供应链风险，仅在网络确实不通时使用。
+# 构建时可选：把 Debian 官方源换成国内镜像（仅在网络确实不通时使用，有供应链风险）
 ARG APT_MIRROR=""
+# 仅作为元信息，方便 docker inspect 查看
+ARG BUILD_DATE=""
+ARG VCS_REF=""
 
-# DEBIAN_FRONTEND=noninteractive 避免 apt 在无 tty 环境下卡在交互式提问
+LABEL org.opencontainers.image.title="zeji" \
+      org.opencontainers.image.description="择吉历法 Web 服务" \
+      org.opencontainers.image.created="$BUILD_DATE" \
+      org.opencontainers.image.revision="$VCS_REF"
+
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -27,10 +37,12 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# 中文字体：PDF 生成必需，否则中文会渲染成方块
-#   fonts-wqy-zenhei   文泉驿正黑（标题 / 表头）
-#   fonts-arphic-uming 文鼎明体（正文，宋体风格）
-# --fix-missing 让 apt 在个别包下载失败时重试，减少偶发网络抖动导致的 exit 100
+# ------------------------------------------------------------
+# 中文字体：PDF 生成必需，缺失会直接报错「未找到系统中文字体」
+#   fonts-wqy-zenhei  -> /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc  （黑体，标题/表头）
+#   fonts-arphic-uming-> /usr/share/fonts/truetype/arphic/uming.ttc    （宋体，正文/表格）
+# 这两个路径与 src/pdf.py 里的字体回退链一一对应，不要随意换包名。
+# ------------------------------------------------------------
 RUN set -eux; \
     if [ -n "$APT_MIRROR" ]; then \
         sed -i "s|deb.debian.org|$APT_MIRROR|g; s|security.debian.org|$APT_MIRROR|g" \
@@ -47,33 +59,61 @@ RUN set -eux; \
         tzdata; \
     rm -rf /var/lib/apt/lists/*
 
-# 先装依赖，利用镜像层缓存
+# 先只装依赖，充分利用镜像层缓存（改代码不会重装依赖）
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-# 应用代码（tyme4py 为纯 Python 包，无需编译工具链）
+# ------------------------------------------------------------
+# 应用代码：只复制运行必需的文件，其余靠 .dockerignore 排除
+# ------------------------------------------------------------
 COPY app.py main.py ./
 COPY src/ ./src/
 COPY web/ ./web/
-# 吉时数据文件
 COPY jishi.xlsx ./
-# 配置模板（运行时可用挂在卷里的 config.ini 或环境变量覆盖）
 COPY config.example.ini ./
 
-# PDF 运行期缓存目录 + 访问日志目录
-RUN mkdir -p /tmp/zeji_pdf_cache /app/logs
+# 运行期目录
+#   /app/data  签名密钥 secret.json + 知识库 kb.json（建议挂卷持久化）
+#   /app/logs  访问日志（建议挂卷持久化）
+#   /tmp/zeji_pdf_cache  PDF 缓存（临时，无需持久化）
+RUN mkdir -p /app/data /app/logs /tmp/zeji_pdf_cache
 
-# 登录口令：建议运行时用 -e ZEJI_PASSWORD=xxx 指定（优先级最高）；
-# 也可挂载 config.ini，或留空由首次启动自动生成并打印到日志
-# LLM：用 -e ZEJI_LLM_API_KEY=sk-xxx 传入，不要把 Key 写进镜像
+# ------------------------------------------------------------
+# 运行期配置：全部用环境变量注入，不要把口令 / API Key 打进镜像
+#   ZEJI_PASSWORD      登录口令（留空则首次启动自动生成并打印到日志）
+#   ZEJI_LLM_API_KEY   DeepSeek Key（留空则自动降级为纯规则引擎，功能不受影响）
+#   ZEJI_LOG_FILE      日志文件路径（相对 /app）
+#   ZEJI_LOG_MAX_MB    单文件上限，写满自动轮转
+#   ZEJI_LOG_BACKUP_COUNT  保留历史份数
+# ------------------------------------------------------------
 ENV ZEJI_PASSWORD="" \
     ZEJI_LLM_API_KEY="" \
     ZEJI_LOG_FILE="logs/access.log"
 
 EXPOSE 8000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=3)"
 
-CMD ["gunicorn", "-w", "2", "-b", "0.0.0.0:8000", "--timeout", "120", \
-     "--access-logfile", "-", "app:app"]
+# ------------------------------------------------------------
+# gunicorn 参数说明（这几个不是随便写的，改之前先看注释）
+#   --preload          在 master 进程里加载应用再 fork。
+#                      必须保留：否则每个 worker 各自生成一份 SECRET_KEY，
+#                      会出现「登录后随机被踢回登录页」。
+#   --worker-class gthread --threads 4
+#                      聊天会调用 DeepSeek，单次可能阻塞数秒；纯 sync worker
+#                      会被长请求占满。线程模型让等待 LLM 时不挡住其他请求。
+#   --timeout 120      给整年 PDF（13 页）留出生成时间，短了会被 worker 杀掉。
+# 若只想要最简单可靠、并发极低的部署，可换成：--workers 2 --preload（不要 gthread）
+# ------------------------------------------------------------
+CMD ["gunicorn", \
+     "--bind", "0.0.0.0:8000", \
+     "--worker-class", "gthread", \
+     "--workers", "2", \
+     "--threads", "4", \
+     "--preload", \
+     "--timeout", "120", \
+     "--graceful-timeout", "30", \
+     "--access-logfile", "-", \
+     "--error-logfile", "-", \
+     "app:app"]

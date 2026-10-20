@@ -60,6 +60,14 @@
     box-shadow:0 1px 3px rgba(38,66,95,.05);
     border-top-left-radius:4px;
   }
+  .kbtable{margin-top:8px}
+  .kbtable .tw{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);
+    border-radius:10px;background:var(--card)}
+  .kbtable table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}
+  .kbtable th,.kbtable td{padding:7px 10px;text-align:center;border-bottom:1px solid var(--line)}
+  .kbtable th{background:#F4F7FA;font-weight:600;color:var(--ink);position:sticky;top:0}
+  .kbtable tr:last-child td{border-bottom:0}
+  .kbtable .tnote{margin:6px 0 0;font-size:12px;color:var(--muted)}
   .row.user .bubble{
     background:var(--ink);color:#fff;border-color:var(--ink);
     border-top-left-radius:14px;border-top-right-radius:4px;
@@ -237,6 +245,26 @@ function renderQuick(items){
   });
 }
 
+function renderTable(t){
+  const wrap = document.createElement("div");
+  wrap.className = "kbtable";
+  const rows = t.rows || [];
+  if (!rows.length) return wrap;
+  let h = '<div class="tw"><table>';
+  if ((t.headers || []).length){
+    h += "<thead><tr>" + t.headers.map((c) => "<th>" + esc(c) + "</th>").join("") + "</tr></thead>";
+  }
+  h += "<tbody>" + rows.map((row) =>
+    "<tr>" + row.map((c) => "<td>" + esc(c == null ? "" : c) + "</td>").join("") + "</tr>"
+  ).join("") + "</tbody>";
+  h += "</table></div>";
+  if (t.truncated){
+    h += '<p class="tnote">共 ' + t.total + " 行，已展示前 " + rows.length + " 行</p>";
+  }
+  wrap.innerHTML = h;
+  return wrap;
+}
+
 function renderResult(r){
   const card = document.createElement("div");
   card.className = "result-card";
@@ -328,6 +356,7 @@ async function ask(message, opts){
     slots = data.slots || {};
 
     const { body, bubble } = addRow("bot", data.reply || "（无回复）");
+    (data.tables || []).forEach((t) => body.appendChild(renderTable(t)));
     if (data.result) body.appendChild(renderResult(data.result));
     renderQuick(data.quick_replies);
     scrollDown();

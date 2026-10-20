@@ -501,6 +501,17 @@ _QUESTION_WORDS = ("什么", "为什么", "怎么", "如何", "哪些", "意思"
                    "注意", "讲讲", "介绍", "吗", "呢", "能不能", "可以吗", "?", "？")
 
 
+def _entry_body(entry):
+    """把知识库条目整理成对话里能直接看的内容：(纯文本正文, 表格或 None)。
+
+    正文会去掉 markdown 记号（** 加粗、> 引用、``` 围栏等）；
+    如果条目里有表格，正文只保留说明文字，表格单独结构化返回给前端渲染。
+    """
+    title = entry.get("title") or ""
+    body, tables = kb.extract_tables(entry.get("text") or "")
+    return f"【{title}】\n{body}".strip(), tables
+
+
 def _looks_like_question(text):
     return any(word in text for word in _QUESTION_WORDS)
 
@@ -691,15 +702,16 @@ class ChatEngine:
         if term and (any(k in text for k in ("什么", "意思", "含义", "解释", "为什么", "怎么",
                                             "讲讲", "介绍", "啥")) or len(text) <= 8):
             self.last_meta["kb"] = {"mode": "term", "hits": [term["title"]]}
-            reply = f"【{term['title']}】\n{term['text']}"
+            reply, tables = _entry_body(term)
             if not complete:
                 reply += f"\n\n{_ask_text(updated, self.today)}"
-            return self._reply(reply, updated, _quick_for(updated, self.today))
+            return self._reply(reply, updated, _quick_for(updated, self.today), tables=tables)
 
         if _looks_like_question(text):
-            kb_reply = self._answer_from_kb(text, entries, updated, complete)
+            kb_reply, tables = self._answer_from_kb(text, entries, updated, complete)
             if kb_reply:
-                return self._reply(kb_reply, updated, _quick_for(updated, self.today))
+                return self._reply(kb_reply, updated, _quick_for(updated, self.today),
+                                   tables=tables)
 
         # ---- 只给了年龄、没给属相：给出候选并追问 ----
         age = _parse_age(text)
@@ -770,10 +782,13 @@ class ChatEngine:
         return reply
 
     def _answer_from_kb(self, text, entries, slots, complete):
-        """按知识库回答释义类问题；没检索到或有风险时返回 None，交给后面的流程。"""
+        """按知识库回答释义类问题，返回 (正文, 表格)。
+
+        没检索到或有风险时返回 (None, None)，交给后面的流程。
+        """
         hits = kb.search(text, entries, limit=3)
         if not hits:
-            return None
+            return None, None
 
         titles = [hit["entry"]["title"] for hit in hits]
         snippets = [{"title": hit["entry"]["title"], "text": hit["entry"]["text"]}
@@ -790,7 +805,7 @@ class ChatEngine:
                         "usage": out.get("usage"),
                         "ms": out.get("latency_ms"),
                     }
-                    return self._with_tail(answer, slots, complete)
+                    return self._with_tail(answer, slots, complete), None
                 self.last_meta["kb"] = {"mode": "llm", "hits": titles, "error": "空回复"}
             except LLMError as exc:
                 self.last_meta["kb"] = {"mode": "llm", "hits": titles,
@@ -801,12 +816,12 @@ class ChatEngine:
         if top["score"] < kb.STRONG_SCORE:
             self.last_meta["kb"] = {"mode": "skip", "hits": titles,
                                     "top_score": top["score"]}
-            return None
+            return None, None
 
         self.last_meta["kb"] = {"mode": "direct", "hits": titles,
                                 "top_score": top["score"]}
-        body = f"【{top['entry']['title']}】\n{top['entry']['text']}"
-        return self._with_tail(body, slots, complete)
+        body, tables = _entry_body(top["entry"])
+        return self._with_tail(body, slots, complete), tables
 
     def _maybe_rephrase(self, template, result):
         """让模型润色话术；任何事实偏差都退回模板。"""
@@ -838,7 +853,7 @@ class ChatEngine:
             text = text + "\n\n" + _DISCLAIMER
         return text
 
-    def _reply(self, text, slots, quick=None, result=None, reset=False):
+    def _reply(self, text, slots, quick=None, result=None, reset=False, tables=None):
         return {
             "reply": text,
             "slots": slots,
@@ -846,6 +861,7 @@ class ChatEngine:
             "quick_replies": list(quick or []),
             "result": result,
             "reset": reset,
+            "tables": list(tables or []),
         }
 
     def _explain_day(self, slots, day_name, text):

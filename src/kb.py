@@ -78,6 +78,165 @@ def clean_title(title):
     return title
 
 
+# ==================== 展示：markdown 清洗与表格提取 ====================
+
+_CODE_FENCE_RE = re.compile(r"^\s*(```|~~~).*?$")
+_HEADING_MARK_RE = re.compile(r"^\s*#{1,6}\s*")
+_QUOTE_RE = re.compile(r"^\s*>\s?")
+_RULE_RE = re.compile(r"^\s*([-*_])\s*\1\s*\1[\s\1]*$")
+_TABLE_SPLIT_RE = re.compile(r"\s*\|\s*")
+
+MAX_TABLE_ROWS = 40          # 对话里最多展示的行数，超出在正文中提示
+
+
+def plain_text(text):
+    """去掉 markdown 记号，得到适合在聊天窗口直接显示的纯文本。"""
+    out = []
+    for line in str(text or "").replace("\r\n", "\n").split("\n"):
+        if _CODE_FENCE_RE.match(line):
+            continue
+        if _RULE_RE.match(line):
+            continue
+        line = _HEADING_MARK_RE.sub("", line)
+        line = _QUOTE_RE.sub("", line)
+        line = re.sub(r"\*\*(.+?)\*\*", r"\1", line)
+        line = re.sub(r"(?<!\w)\*(.+?)\*(?!\w)", r"\1", line)
+        line = re.sub(r"`(.+?)`", r"\1", line)
+        out.append(line.rstrip())
+    text = "\n".join(out)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def _is_table_row(line):
+    return line.strip().startswith("|") and line.strip().count("|") >= 2
+
+
+def _split_cells(line):
+    cells = _TABLE_SPLIT_RE.split(line.strip())
+    if cells and cells[0] == "":
+        cells = cells[1:]
+    if cells and cells[-1] == "":
+        cells = cells[:-1]
+    return [c.replace("**", "").strip() for c in cells]
+
+
+MAX_TABLES = 3              # 一次回答最多展示的表格数
+
+
+def extract_tables(text):
+    """抽出正文里的所有 markdown 表格。
+
+    返回 (去掉表格后的正文, 表格列表)。每个表格：
+    {"headers": [...], "rows": [[...]], "total": 行数, "truncated": bool}
+    超过 MAX_TABLES 的表格不展示，只在正文里留一句提示。
+    """
+    lines = str(text or "").replace("\r\n", "\n").split("\n")
+
+    # 1) 找出所有连续的表格行区间
+    blocks, start, end = [], -1, -1
+    for i, line in enumerate(lines):
+        if _is_table_row(line):
+            if start < 0:
+                start = i
+            end = i
+        elif start >= 0:
+            blocks.append((start, end))
+            start = -1
+    if start >= 0:
+        blocks.append((start, end))
+
+    if not blocks:
+        return plain_text(text), []
+
+    # 2) 逐个解析
+    tables, keep = [], []
+    for start, end in blocks:
+        raw_rows = [lines[i] for i in range(start, end + 1) if _is_table_row(lines[i])]
+        if len(raw_rows) < 2:
+            continue
+        headers = _split_cells(raw_rows[0])
+        body = []
+        for line in raw_rows[1:]:
+            cells = _split_cells(line)
+            if all(re.fullmatch(r":?-{2,}:?", c or "") for c in cells):
+                continue                  # 分隔行 | --- | --- |
+            body.append(cells)
+        if not body:
+            continue
+        if not any(headers):              # 「| | | |」式空表头
+            headers = []
+        total = len(body)
+        truncated = total > MAX_TABLE_ROWS
+        if len(tables) < MAX_TABLES:
+            tables.append({
+                "headers": headers,
+                "rows": body[:MAX_TABLE_ROWS],
+                "total": total,
+                "truncated": truncated,
+            })
+        keep.append((start, end))
+
+    # 3) 正文里剔除表格行，保留说明文字与子标题
+    drop = set()
+    for start, end in keep:
+        drop.update(range(start, end + 1))
+    rest = "\n".join(line for i, line in enumerate(lines) if i not in drop)
+    rest = plain_text(rest)
+    hidden = len(keep) - len(tables)
+    if hidden > 0:
+        rest = f"{rest}\n\n（另有 {hidden} 张表格未在对话里展开，可到知识库条目中查看）".strip()
+    return rest, tables
+
+
+# ==================== 自动别名 ====================
+
+_VOCAB = set()          # 由 register_vocab() 注入（内置术语的标题与别名）
+_PAREN_RE = re.compile(r"[（(]([^（()）]{2,20})[）)]")
+
+
+def register_vocab(words):
+    """注入已知词汇（内置术语标题/别名），用于给导入条目自动补别名。"""
+    for word in words or ():
+        word = str(word or "").strip()
+        if len(word) >= 2:
+            _VOCAB.add(word)
+
+
+def auto_aliases(title, text=""):
+    """按标题与正文推断别名，减少「换了个问法就搜不到」的情况。
+
+    规则（都要求候选词确实在正文里出现过，避免胡乱造词）：
+      1. 标题括号里的内容：十二建星（黄黑道）→ 黄黑道
+      2. 标题末尾 3 字的简称：女命行嫁大利月 → 大利月
+      3. 已知词汇表中被标题包含的短词：女命行嫁大利月 → 大利月
+    """
+    title = str(title or "").strip()
+    text = str(text or "")
+    found = []
+
+    def add(word):
+        word = str(word or "").strip()
+        if len(word) < 2 or len(word) >= len(title) or word == title:
+            return
+        if word not in text:          # 正文里没出现过，说明不是文里的说法
+            return
+        if word not in found:
+            found.append(word)
+
+    for part in _PAREN_RE.findall(title):
+        add(part)
+
+    if len(title) >= 5:
+        add(title[-3:])
+
+    for word in _VOCAB:
+        if word in title:
+            add(word)
+
+    return found
+
+
 def entry_id(title):
     """同一标题生成稳定 id，导入时按 id 覆盖而非重复新增。"""
     key = re.sub(r"\s+", "", str(title or "")).strip()
@@ -99,7 +258,7 @@ def normalize_entry(raw, source="", keep_id=False):
     if isinstance(aliases, str):
         aliases = re.split(r"[、,，;；/|\s]+", aliases)
     cleaned = []
-    for item in (aliases or []):
+    for item in list(aliases or []) + auto_aliases(title, text):
         item = _clean_text(item, MAX_TITLE)
         if item and item != title and item not in cleaned:
             cleaned.append(item)
@@ -338,6 +497,13 @@ def parse_text(text, source=""):
     for line in text.split("\n"):
         heading = _HEADING_RE.match(line)
         if heading:
+            level = len(line) - len(line.lstrip("#"))
+            # 三级及更深的标题并入上一级条目（否则「金符经」下的三张九星表
+            # 会被切成独立条目，问「金符经」只剩一句干巴巴的说明）
+            if level >= 3 and current is not None and current.get("title"):
+                current["body"].append("")
+                current["body"].append(clean_title(heading.group(1).strip()))
+                continue
             if current:
                 blocks.append(current)
             current = {"title": heading.group(1).strip(), "aliases": [], "body": []}

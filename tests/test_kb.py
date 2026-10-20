@@ -285,6 +285,61 @@ class ChatKbTest(unittest.TestCase):
         self.assertIsNone(err)
         self.assertEqual(data["entries"][0]["title"], "黄黑道日")
 
+    def test_sub_headings_merge_into_parent_entry(self):
+        """### 子标题并入上一级条目，避免表格被切成孤立条目。"""
+        data, _, err = kb.import_text(
+            "## 金符经\n说明文字。\n\n### 1. 正月\n| 甲子 | 乙丑 |\n| --- | --- |\n| 妖星 | 惑星 |\n")
+        self.assertIsNone(err)
+        self.assertEqual([e["title"] for e in data["entries"]], ["金符经"])
+        self.assertIn("甲子", data["entries"][0]["text"])
+
+    def test_auto_aliases_from_title(self):
+        entry = kb.normalize_entry(
+            {"title": "女命行嫁大利月", "text": "大利月是按女方属相选出的月份。"})
+        self.assertIn("大利月", entry["aliases"])
+        entry = kb.normalize_entry(
+            {"title": "十二建星（黄黑道）", "text": "黄黑道是建除十二神的吉凶划分。"})
+        self.assertIn("黄黑道", entry["aliases"])
+        self.assertEqual(entry["title"], "十二建星（黄黑道）")
+
+    def test_auto_alias_requires_word_in_body(self):
+        """正文里没出现过的切片，不能被当成别名（避免胡乱造词）。"""
+        entry = kb.normalize_entry({"title": "起九星歌诀", "text": "这是完全无关的正文。"})
+        self.assertEqual(entry["aliases"], [])
+
+    def test_plain_text_strips_markdown(self):
+        raw = "## 标题\n**加粗** 与 `代码`\n> 引用行\n\n---\n\n```\n代码块\n```\n正文"
+        out = kb.plain_text(raw)
+        for marker in ("**", "`", "> ", "---", "```", "##"):
+            self.assertNotIn(marker, out)
+        self.assertIn("加粗", out)
+
+    def test_extract_tables(self):
+        raw = ("说明文字。\n\n| 甲子 | 乙丑 |\n| --- | --- |\n| 妖星 | 惑星 |\n| 丙寅 | 丁卯 |\n")
+        rest, tables = kb.extract_tables(raw)
+        self.assertEqual(len(tables), 1)
+        self.assertEqual(tables[0]["headers"], ["甲子", "乙丑"])
+        self.assertEqual(tables[0]["rows"], [["妖星", "惑星"], ["丙寅", "丁卯"]])
+        self.assertNotIn("|", rest)
+        self.assertIn("说明文字", rest)
+
+    def test_extract_tables_caps_rows_and_count(self):
+        rows = "\n".join(f"| a{i} | b{i} |" for i in range(60))
+        raw = f"| 甲 | 乙 |\n| --- | --- |\n{rows}"
+        _, tables = kb.extract_tables(raw)
+        self.assertEqual(tables[0]["total"], 60)
+        self.assertEqual(len(tables[0]["rows"]), kb.MAX_TABLE_ROWS)
+        self.assertTrue(tables[0]["truncated"])
+
+    def test_entry_reply_returns_tables(self):
+        kb.save(self.path, {"version": 1, "updated": None, "entries": [
+            make_entry("金符经", "说明。\n\n| 甲子 | 乙丑 |\n| --- | --- |\n| 妖星 | 惑星 |"),
+        ]})
+        engine = chat.ChatEngine(today=date(2026, 10, 19), kb_path=self.path)
+        r = engine.respond("金符经是什么")
+        self.assertEqual(len(r["tables"]), 1)
+        self.assertNotIn("|", r["reply"])
+
     def test_numbered_title_still_matches_after_import(self):
         """早期导入的「二、黄黑道日」式标题，提问时不带编号也要能命中。"""
         kb.save(self.path, {"version": 1, "updated": None, "entries": [

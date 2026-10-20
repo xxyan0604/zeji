@@ -77,6 +77,14 @@ if CONF["log_enabled"]:
 
 def _init_kb():
     """首次启动时用内置术语生成知识库文件，之后完全交给管理台维护。"""
+    # 内置术语的标题/别名作为已知词汇，导入文档时用来自动补别名
+    words = set()
+    for item in chat_engine._TERMS:
+        if item.get("title"):
+            words.add(item["title"])
+        words.update(item.get("keys") or ())
+    kb_store.register_vocab(words)
+
     try:
         if os.path.exists(KB_FILE):
             return

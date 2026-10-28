@@ -28,13 +28,19 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VENDOR = os.path.join(ROOT, "vendor")
 
 # Debian bookworm（与 Dockerfile 基础镜像 python:3.12-slim-bookworm 一致）
+# 源站可用环境变量 DEB_MIRROR 覆盖（国内服务器直连 deb.debian.org 常超时）：
+#   DEB_MIRROR=https://mirrors.tuna.tsinghua.edu.cn/debian python scripts/update_vendor.py
+#   DEB_MIRROR=https://mirrors.aliyun.com/debian        python scripts/update_vendor.py
+# 注意：镜像站的 pool/ 目录结构与官方一致，只换域名即可。
+DEB_MIRROR = os.environ.get("DEB_MIRROR", "http://deb.debian.org/debian").rstrip("/")
+
 DEBS = {
     "fonts-wqy-zenhei_0.9.45-9_all.deb":
-        "http://deb.debian.org/debian/pool/main/f/fonts-wqy-zenhei/",
+        f"{DEB_MIRROR}/pool/main/f/fonts-wqy-zenhei/",
     "fonts-arphic-uming_0.2.20080216.2-11_all.deb":
-        "http://deb.debian.org/debian/pool/main/f/fonts-arphic-uming/",
+        f"{DEB_MIRROR}/pool/main/f/fonts-arphic-uming/",
     "tzdata_2026b-0+deb12u1_all.deb":
-        "http://deb.debian.org/debian/pool/main/t/tzdata/",
+        f"{DEB_MIRROR}/pool/main/t/tzdata/",
 }
 WANT = {
     "fonts-wqy-zenhei_0.9.45-9_all.deb":

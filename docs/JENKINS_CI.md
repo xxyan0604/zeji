@@ -1,0 +1,267 @@
+# Jenkins 自动构建部署（GitHub → 云服务器）
+
+目标：本地 `git push` 到 GitHub 之后，云服务器上的 Jenkins 自动拉取代码、
+重新打 Docker 镜像、替换运行中的容器，全程无需人工登录服务器。
+
+```
+本机 git push  ──▶  GitHub (xxyan0604/zeji, 私有)
+                        │
+            ┌───────────┴────────────┐
+            │ Webhook（推荐，秒级）   │  轮询 SCM（每 5 分钟）
+            └───────────┬────────────┘
+                        ▼
+              云服务器 Jenkins
+                1. checkout scm（用 PAT 拉私有库）
+                2. 单元测试（可选）
+                3. 补齐 vendor/  ← 关键，见「坑 1」
+                4. docker build -t zeji:<build>-<sha>
+                5. deploy.sh：换容器 + 健康检查 + 失败自动回滚
+```
+
+---
+
+## 0. 先选触发方式
+
+| 方案 | 条件 | 延迟 | 推荐度 |
+|---|---|---|---|
+| **A. GitHub Webhook** | Jenkins 有公网 IP/域名，安全组放行 | 秒级 | ★★★★★ |
+| **B. 轮询 SCM** | Jenkins 不需要被外网访问 | 最多 5 分钟 | ★★★★ |
+| C. 手动点构建 | 无所谓 | — | 调试用 |
+
+`Jenkinsfile` 里默认写了 `pollSCM('H/5 * * * *')`，即使不配 Webhook 也能跑；
+配好 Webhook 后两者并存无害。赶时间可以只用方案 B，跳过下面第 4 节。
+
+---
+
+## 1. 服务器一次性初始化
+
+在云服务器上执行（把本仓库的 `deploy/prepare_host.sh` 传上去，或直接在服务器上
+`git clone` 后运行）：
+
+```bash
+sudo bash deploy/prepare_host.sh
+# 若服务器上已经有一个跑着的旧容器，把它的 data/config.ini 迁过来：
+sudo MIGRATE_FROM=旧容器名 bash deploy/prepare_host.sh
+```
+
+脚本会做四件事，也可以手工做：
+
+```bash
+# ① 部署目录（数据持久化在这里，容器随便换）
+sudo mkdir -p /opt/zeji/app/data /opt/zeji/app/logs /opt/zeji/vendor
+
+# ② 运行期环境变量（口令 / API Key，绝不进 git）
+sudo tee /opt/zeji/app/zeji.env >/dev/null <<'EOF'
+ZEJI_PASSWORD=你的登录口令
+ZEJI_LLM_API_KEY=sk-xxxxxx
+ZEJI_LOG_FILE=logs/access.log
+TZ=Asia/Shanghai
+EOF
+sudo chmod 600 /opt/zeji/app/zeji.env
+
+# ③ 让 jenkins 用户能执行 docker
+sudo usermod -aG docker jenkins
+sudo systemctl restart jenkins
+sudo -u jenkins docker info >/dev/null && echo "docker 权限 OK"
+
+# ④ 检查能否访问 GitHub
+timeout 25 git ls-remote https://github.com/xxyan0604/zeji.git && echo OK
+```
+
+**如果 Jenkins 跑在 Docker 容器里**（很常见），`usermod` 没用，需要它启动时挂上
+docker socket 并自带 docker CLI：
+
+```bash
+docker run -d --name jenkins -p 8080:8080 -p 50000:50000 \
+  -v jenkins_home:/var/jenkins_home \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v /opt/zeji:/opt/zeji \
+  jenkins/jenkins:lts
+# 进容器装 CLI：
+docker exec -u root jenkins bash -c \
+  "apt-get update && apt-get install -y docker.io && usermod -aG docker jenkins"
+```
+
+---
+
+## 2. 坑 1：vendor/ 不入库，云端构建会失败
+
+`vendor/`（中文字体 + 离线 wheels，约 38MB）被 `.gitignore` 排除，GitHub 上没有。
+而 `Dockerfile` 里有：
+
+```dockerfile
+COPY vendor/fonts/wqy-zenhei.ttc /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc
+COPY vendor/wheels/ ./wheels/
+```
+
+源路径不存在时 `docker build` 直接报错。`deploy/ensure_vendor.sh` 按以下顺序补齐，
+**建议先把 vendor 传上服务器，构建就永远走缓存、秒级完成**：
+
+```bash
+# 本机执行（最快最稳）
+scp -r vendor/* root@<服务器IP>:/opt/zeji/vendor/
+```
+
+或者在服务器上在线生成一次（需要能访问 Debian 镜像站和 PyPI）：
+
+```bash
+cd <工作区>
+DEB_MIRROR=https://mirrors.tuna.tsinghua.edu.cn/debian \
+PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
+python3 scripts/update_vendor.py
+cp -r vendor/. /opt/zeji/vendor/
+```
+
+---
+
+## 3. 坑 2：GitHub 访问
+
+仓库是**私有**的，Jenkins 需要凭据；国内云服务器直连 GitHub 又经常超时。
+
+**凭据**：GitHub → Settings → Developer settings → Personal access tokens →
+Fine-grained（或 classic 勾选 `repo`）→ 生成后保存。
+Jenkins → Manage Jenkins → Credentials → System → Global credentials →
+Add Credentials → *Username with password*：
+- Username：`xxyan0604`
+- Password：**token**（不是账号密码）
+- ID：`zeji-github`
+
+**网络**（可选，直连不通时）：
+
+```bash
+# 服务器配代理（Jenkins 与其 git 都走它）
+git config --global http.proxy  http://<代理host>:<port>
+git config --global https.proxy http://<代理host>:<port>
+# 或在 Jenkins：Manage Jenkins → System → HTTP Proxy 里填
+```
+
+> 注意：`ghproxy` 之类的加速只对**公开**仓库有效，私有库拿不到，只能走代理或直连。
+> 若实在拉不动，可把仓库改成公开（本仓库已排除 config.ini / data/，不含敏感信息）。
+
+---
+
+## 4. 方案 A：配置 GitHub Webhook
+
+### 4.1 Jenkins 侧
+
+1. 插件：Manage Jenkins → Plugins 安装 **GitHub Integration Plugin**
+   （或至少 Git + Pipeline，通常默认已有）。
+2. Manage Jenkins → System → **Jenkins Location** → Jenkins URL 填成
+   真实可访问的地址，例如 `http://1.2.3.4:8080/`（用域名更好）。
+3. 新建任务 → **Pipeline** → 名称 `zeji`：
+   - Build Triggers：勾选 **GitHub hook trigger for GITScm polling**
+   - Pipeline → Definition：**Pipeline script from SCM**
+     - SCM：Git
+     - Repository URL：`https://github.com/xxyan0604/zeji.git`
+     - Credentials：选上面建的 `zeji-github`
+     - Branch Specifier：`*/master`
+     - Script Path：`Jenkinsfile`
+
+### 4.2 GitHub 侧
+
+仓库 → Settings → Webhooks → Add webhook：
+
+| 项 | 值 |
+|---|---|
+| Payload URL | `http://<服务器IP>:8080/github-webhook/`（结尾斜杠必须有） |
+| Content type | `application/json` |
+| Secret | 建议填一串随机字符串（与 Jenkins 高级选项里的 Secret 保持一致） |
+| Which events | 只勾 **Just the push event** |
+| Active | ✔ |
+
+### 4.3 放行端口
+
+云服务器安全组 / 防火墙放行 **8080**（或只对你办公网 IP 放行）。
+不想直接暴露 Jenkins 的话，用 Nginx 只转发 webhook 这一个路径：
+
+```nginx
+server {
+    listen 80;
+    server_name jenkins.example.com;
+
+    # 只暴露 webhook 端点，其余一律 404
+    location = /github-webhook/ {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+    location / { return 404; }
+}
+```
+
+（有域名的话再套一层 Let's Encrypt 证书，GitHub 也支持 HTTPS 回调。）
+
+---
+
+## 5. 方案 B：什么都不配，等它轮询
+
+只要 Jenkins 任务里 SCM 配好、Jenkinsfile 里有 `pollSCM`，Jenkins 会每 5 分钟
+检查一次远端是否有新提交，有就自动构建。**不需要公网 IP、不需要开端口。**
+想改频率就编辑 `Jenkinsfile` 里的 `pollSCM('H/5 * * * *')`（如 `H/2 * * * *` = 2 分钟）。
+
+---
+
+## 6. 验证
+
+```bash
+# 本机
+git commit -am "测试 CI" && git push
+
+# 服务器上看日志
+docker logs -f jenkins            # Jenkins 容器化部署时
+# 或 Jenkins 网页 → zeji 任务 → Console Output
+```
+
+应该看到：`检出代码 → 单元测试 → 准备离线构建资源 → 构建镜像 → 部署`，
+最后打印容器状态。然后：
+
+```bash
+docker ps --filter name=zeji
+docker logs --tail 20 zeji
+curl http://127.0.0.1:8000/api/health
+```
+
+---
+
+## 7. 回滚
+
+**自动**：`deploy.sh` 在启动新容器后做 30 次 × 2 秒健康检查，不通过就自动
+`docker tag zeji:previous zeji:latest` 并重启旧版本，构建标记失败。
+
+**手动**：
+
+```bash
+docker rm -f zeji
+docker tag zeji:previous zeji:latest
+docker run -d --name zeji --restart unless-stopped \
+  --env-file /opt/zeji/app/zeji.env -p 8000:8000 \
+  -v /opt/zeji/app/data:/app/data \
+  -v /opt/zeji/app/logs:/app/logs \
+  zeji:latest
+```
+
+---
+
+## 8. 排障表
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| `COPY vendor/...: no such file or directory` | vendor 没准备好 | 跑 `deploy/ensure_vendor.sh`，或按第 2 节 scp 一份到 `/opt/zeji/vendor` |
+| `Permission denied while trying to connect to the Docker daemon socket` | jenkins 用户不在 docker 组 | `usermod -aG docker jenkins` + 重启 Jenkins；容器化 Jenkins 要挂 `/var/run/docker.sock` |
+| `Failed to connect to github.com` / 拉取超时 | 国内网络 | 配 git 代理或 Jenkins HTTP Proxy（第 3 节） |
+| `Authentication failed` 拉取仓库 | PAT 无 repo 权限或已过期 | 重新生成 PAT 并更新 Jenkins 凭据 |
+| Webhook 一直 404 / 超时 | 端口未放行、Jenkins URL 配错、少了结尾斜杠 | 检查安全组 8080、Jenkins Location、Payload URL 结尾 `/` |
+| Webhook 200 但不触发构建 | 没勾 GitHub hook trigger，或分支不匹配 | 勾上触发器；确认 push 的是 `master` |
+| 构建成功但页面还是旧的 | 浏览器/镜像层缓存 | 确认 `docker ps` 的镜像 tag 是新的，`docker logs` 看启动时间 |
+| 登录后老被踢回登录页 | 两个 worker 各自生成了 SECRET_KEY | Dockerfile 已用 `--preload`；不要改掉这个参数 |
+| `zeji.env` 里口令为空 | 首次启动会自动生成并打印到日志 | `docker logs zeji | grep -i 口令` |
+
+---
+
+## 9. 安全提醒
+
+- `/opt/zeji/app/zeji.env` 与 `config.ini` 含登录口令和 DeepSeek Key，
+  权限设 `600`，且永远不要提交到 git（已在 `.gitignore` 中）。
+- 容器只映射 `8000`，Jenkins 的 `8080`/`50000` 不要对全网开放。
+- GitHub PAT 只给 `repo` 只读范围，够用即可；泄露可随时 revoke。

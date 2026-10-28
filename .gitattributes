@@ -2,6 +2,7 @@
 # 导致 Linux 构建时 shell 报 "command not found" 或 $'\r' 错误。
 
 # 必须 LF：要在 Linux 容器里执行或读取的
+Jenkinsfile       text eol=lf
 Dockerfile        text eol=lf
 .dockerignore     text eol=lf
 docker-compose.yml text eol=lf

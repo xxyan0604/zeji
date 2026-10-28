@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#26425F">
+<title>每日宜忌卡片</title>
+<style>
+  :root{
+    --paper:#FCFAF5; --ink:#26425F; --ink-soft:#4A6E93; --gold:#C29B3C;
+    --soft:#E8DDBB; --red:#8C3A32; --green:#2E6E52;
+    --text:#2E3A45; --muted:#98A2AC; --line:#E3E7EC; --card:#FFFFFF; --grid:#DCE2E8;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{
+    margin:0;background:var(--paper);color:var(--text);
+    font-family:"Microsoft YaHei","PingFang SC","Hiragino Sans GB","Source Han Sans SC",sans-serif;
+    font-size:15px;line-height:1.6;
+  }
+  header{
+    background:linear-gradient(135deg,#26425F,#31597E);color:#fff;
+    padding:22px 16px 20px;text-align:center;position:relative;
+  }
+  header h1{margin:0;font-size:19px;letter-spacing:2px;font-weight:700}
+  header p{margin:6px 0 0;font-size:12.5px;color:#C7D6E4;letter-spacing:.5px}
+  header .back{
+    position:absolute;left:12px;top:18px;color:#C7D6E4;text-decoration:none;font-size:13px;
+    padding:5px 10px;border:1px solid rgba(255,255,255,.25);border-radius:999px;
+  }
+  main{max-width:920px;margin:0 auto;padding:16px 12px 60px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:14px;margin-bottom:14px;box-shadow:0 1px 3px rgba(38,66,95,.05)}
+  .label{font-size:13.5px;color:var(--ink);font-weight:600;margin-bottom:8px;display:flex;align-items:center;gap:6px}
+  .label::before{content:"";width:3px;height:13px;background:var(--gold);border-radius:2px}
+  input[type=date]{
+    width:100%;padding:11px 12px;font-size:16px;border:1px solid var(--grid);
+    border-radius:9px;background:#FDFDFB;color:var(--text);outline:none;
+  }
+  .btn{display:block;text-align:center;padding:13px;border:none;border-radius:10px;font-size:16px;
+    font-weight:600;background:var(--red);color:#fff;cursor:pointer;text-decoration:none;
+    box-shadow:0 3px 10px rgba(140,58,50,.25)}
+  .btn:active{transform:translateY(1px)}
+  .btn.alt{background:#fff;color:var(--ink);border:1px solid var(--grid);box-shadow:none;font-size:14.5px}
+  .verdict{border-radius:12px;padding:14px 16px;color:#fff;margin-bottom:14px}
+  .verdict.good{background:linear-gradient(135deg,#B73A2F,#C9503F)}
+  .verdict.bad{background:linear-gradient(135deg,#6C757D,#7D868E)}
+  .verdict b{font-size:20px;letter-spacing:3px}
+  .verdict p{margin:6px 0 0;font-size:13.5px;opacity:.95}
+  .verdict p.unlock{margin-top:8px;color:#FFD68A;font-weight:600}
+  .chip-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+  .chip-grid.hours{grid-template-columns:repeat(4,1fr)}
+  .chip{padding:8px 6px;text-align:center;border:1px solid var(--grid);border-radius:9px;background:#FDFDFB;font-size:14px}
+  .chip small{display:block;font-size:11.5px;color:var(--muted)}
+  .chip.ok{background:#EAF4EC;border-color:#C7E2D2;color:#1F7A52}
+  .chip.no{background:#FBEDEB;border-color:#EFC7C2;color:#B23A2F}
+  .tip{background:#FFFDF7;border-left:4px solid var(--gold);border-radius:0 8px 8px 0;
+    padding:10px 12px;margin:0 0 8px;font-size:14px}
+  .tip small{color:var(--muted)}
+  #preview{width:100%;border-radius:12px;border:1px solid var(--line);display:block}
+  .hint{font-size:12px;color:var(--muted);margin-top:8px}
+  @media (min-width:720px){
+    .two-col{display:grid;grid-template-columns:1fr 380px;gap:14px;align-items:start}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <a class="back" href="/">← 首页</a>
+  <h1>每日宜忌卡片</h1>
+  <p>当天择吉一览 · 可保存 1080×1440 竖版图</p>
+</header>
+
+<main>
+  <div class="card">
+    <div class="label">选择日期（默认今天）</div>
+    <input type="date" id="date">
+    <div id="verdict" class="verdict" style="margin-top:12px">加载中…</div>
+
+    <div class="label">七条择吉规则</div>
+    <div class="chip-grid" id="rules"></div>
+
+    <div class="label" style="margin-top:14px">当日吉时</div>
+    <div class="chip-grid hours" id="hours"></div>
+
+    <div class="label" style="margin-top:14px">本月大利月 · 属相宜忌</div>
+    <div id="tips"></div>
+    <p class="hint">吉时取自每日吉时表（青龙·明堂·金匮·天德·玉堂·司命为吉神）。</p>
+  </div>
+
+  <div class="card two-col">
+    <div>
+      <div class="label">小红书卡片预览</div>
+      <img id="preview" alt="每日择吉卡片">
+      <p class="hint">卡片由服务端按当前规则实时渲染，更换日期后自动更新。</p>
+    </div>
+    <div>
+      <a class="btn" id="download" download="每日择吉卡片.png">保存卡片图片</a>
+      <a class="btn alt" href="/chat">去对话择吉</a>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const input = $("date");
+
+function pad(n){ return String(n).padStart(2, "0"); }
+function today(){
+  const d = new Date();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function esc(s){
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function ruleChip(r){
+  return `<div class="chip ${r.ok ? "ok" : "no"}">${esc(r.label)}<small>${esc(r.value)}</small></div>`;
+}
+
+function render(data){
+  const good = data.verdict === "good";
+  const reasons = (data.reasons["无兄弟"] || []).join("；") || "—";
+  $("verdict").className = "verdict " + (good ? "good" : "bad");
+  $("verdict").innerHTML =
+    `<b>${good ? "宜 嫁 娶" : "不宜嫁娶"}</b>` +
+    `<p>${good ? "七条规则全部通过，当日为吉日" : "未通过：" + esc(reasons)}</p>` +
+    (data.heidao_tip ? `<p class="unlock">破解：${esc(data.heidao_tip)}</p>` : "");
+
+  const rules = data.rules["无兄弟"].concat([{
+    label: "女方有兄弟",
+    value: data.is_good["有兄弟"] ? "可用" : "需回避",
+    ok: data.is_good["有兄弟"],
+  }]);
+  $("rules").innerHTML = rules.map(ruleChip).join("");
+
+  $("hours").innerHTML = (data.hours || []).map((h) =>
+    `<div class="chip ${h.ok ? "ok" : ""}">${esc(h.name)}<small>${esc(h.star || "—")}</small></div>`
+  ).join("") || `<p class="hint">未配置每日吉时表。</p>`;
+
+  $("tips").innerHTML = (data.zodiac_tips || []).map((t) =>
+    `<p class="tip">属${esc(t.zodiac)} · 忌三相：${esc(t.clash.join("、"))}` +
+    `<br><small>上下车面向${esc(t.car)}｜安床${esc(t.room)}，${esc(t.sit)}</small></p>`
+  ).join("");
+
+  const url = "/api/daily/card?date=" + encodeURIComponent(input.value);
+  $("preview").src = url;
+  $("download").href = url;
+  $("download").download = `每日择吉卡片_${data.date}.png`;
+}
+
+async function load(){
+  try{
+    const resp = await fetch("/api/daily?date=" + encodeURIComponent(input.value));
+    const data = await resp.json();
+    if (!resp.ok){ $("verdict").innerHTML = `<b>出错了</b><p>${esc(data.error || "")}</p>`; return; }
+    render(data);
+  }catch(err){
+    $("verdict").innerHTML = `<b>网络异常</b><p>请稍后重试</p>`;
+  }
+}
+
+input.value = today();
+input.addEventListener("change", load);
+load();
+</script>
+</body>
+</html>

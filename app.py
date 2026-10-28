@@ -24,7 +24,7 @@ import secrets
 import tempfile
 import threading
 import time
-from datetime import datetime
+from datetime import date, datetime
 from functools import wraps
 
 from flask import (Flask, abort, g, jsonify, make_response, redirect, request,
@@ -33,6 +33,7 @@ from flask import (Flask, abort, g, jsonify, make_response, redirect, request,
 from src import access_log
 from src import config as appconf
 from src import day, pdf, zodiac
+from src import card as card_mod
 from src import chat as chat_engine
 from src import kb as kb_store
 from src import llm as llm_mod
@@ -251,6 +252,19 @@ def _parse_brother(value):
     return str(value).strip().lower() in ("1", "true", "yes", "y", "是", "有")
 
 
+def _parse_day(value):
+    """卡片日期参数：空则今天，格式 YYYY-MM-DD。"""
+    if not value:
+        return date.today()
+    try:
+        day_date = date.fromisoformat(str(value).strip())
+    except ValueError:
+        abort(400, description="日期格式应为 YYYY-MM-DD")
+    if not (MIN_YEAR <= day_date.year <= MAX_YEAR):
+        abort(400, description=f"日期需在 {MIN_YEAR}~{MAX_YEAR} 年之间")
+    return day_date
+
+
 # ==================== 数据组装 ====================
 
 def _month_payload(year, month, brother):
@@ -314,6 +328,12 @@ def page_chat():
     return _page("chat.html")
 
 
+@app.get("/daily")
+def page_daily():
+    """每日宜忌卡片页（公开）：当天一览 + 小红书卡片下载。"""
+    return _page("daily.html")
+
+
 @app.post("/api/login")
 def api_login():
     data = request.get_json(silent=True) or request.form
@@ -346,6 +366,29 @@ def api_logout():
 @app.get("/api/jishi")
 def api_jishi():
     return jsonify(pdf.jishi_data())
+
+
+# ==================== API：每日宜忌卡片 ====================
+
+@app.get("/api/daily")
+def api_daily():
+    """某一天的择吉数据汇总（默认今天），供每日卡片页使用。"""
+    day_date = _parse_day(request.args.get("date"))
+    info = card_mod.card_info(day_date)
+    g._log.update({"event": "daily", "date": info["date"], "verdict": info["verdict"]})
+    return jsonify(info)
+
+
+@app.get("/api/daily/card")
+def api_daily_card():
+    """某一天的小红书卡片 PNG（默认今天），带缓存。"""
+    day_date = _parse_day(request.args.get("date"))
+    path = os.path.join(CACHE_DIR, f"daily_{day_date.isoformat()}.png")
+    _ensure_pdf(path, lambda p: card_mod.render_card(
+        day_date, out_path=p, info=card_mod.card_info(day_date)))
+    resp = send_file(path, mimetype="image/png")
+    resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp
 
 
 @app.get("/api/health")

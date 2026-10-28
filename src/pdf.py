@@ -125,6 +125,20 @@ def register_font():
     return FONT_NAME
 
 
+def font_path(kind="sans"):
+    """返回可直接给 PIL 等库使用的中文字体文件路径。
+
+    kind: "sans" 取黑体（标题/强调），"serif" 取宋体（正文）。
+    返回 (路径, 子字体索引)；找不到时返回 (None, 0)。
+    """
+    for path, index in (_SANS_PATHS if kind == "sans" else _SERIF_PATHS):
+        if os.path.exists(path):
+            return path, index
+    for path, index in _scan_system_fonts():
+        return path, index
+    return None, 0
+
+
 def _rule(color=GOLD_SOFT, thickness=0.8, space_before=2, space_after=2):
     return HRFlowable(width="100%", thickness=thickness, color=color,
                       spaceBefore=space_before, spaceAfter=space_after,

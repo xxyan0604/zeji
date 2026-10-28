@@ -194,33 +194,40 @@ docker exec -u root jenkins bash -c \
 
 ---
 
-## 2. 坑 1：vendor/ 不入库，云端构建会失败
+## 2. vendor/ 离线构建资源（已入库，一般不用管）
 
-`vendor/`（中文字体 + 离线 wheels，约 38MB）被 `.gitignore` 排除，GitHub 上没有。
-而 `Dockerfile` 里有：
+`Dockerfile` 里有：
 
 ```dockerfile
 COPY vendor/fonts/wqy-zenhei.ttc /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc
 COPY vendor/wheels/ ./wheels/
 ```
 
-源路径不存在时 `docker build` 直接报错。`deploy/ensure_vendor.sh` 按以下顺序补齐，
-**建议先把 vendor 传上服务器，构建就永远走缓存、秒级完成**：
+源路径不存在时 `docker build` 会直接报
+`COPY failed: file not found in build context`。
+
+**vendor/ 现在已经纳入 git**（48MB：2 个中文字体 + 14 个 Linux wheels），
+正常 `git clone` 就自带，Jenkins 拉下来即可构建，不需要任何额外准备。
+
+如果仍然报这个错，说明拉到的代码里没有 vendor，按顺序排查：
 
 ```bash
-# 本机执行（最快最稳）
-scp -r vendor/* root@<服务器IP>:/opt/zeji/vendor/
-```
+# ① 服务器上的工作区是不是旧代码（在 Jenkins 工作区里看）
+ls vendor/wheels | wc -l        # 应为 14
 
-或者在服务器上在线生成一次（需要能访问 Debian 镜像站和 PyPI）：
+# ② 缺了就从服务器缓存补（deploy/ensure_vendor.sh 会自动做这件事）
+bash deploy/ensure_vendor.sh
 
-```bash
-cd <工作区>
+# ③ 缓存也没有就在服务器上在线生成（需访问 Debian 镜像站 + PyPI）
 DEB_MIRROR=https://mirrors.tuna.tsinghua.edu.cn/debian \
 PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
 python3 scripts/update_vendor.py
-cp -r vendor/. /opt/zeji/vendor/
+
+# ④ 或者从本机直接传
+scp -r vendor/* root@<服务器IP>:/opt/zeji/vendor/
 ```
+
+> 升级依赖后记得 `git add vendor && git commit`，否则 CI 拉到的还是旧的 wheels。
 
 ---
 

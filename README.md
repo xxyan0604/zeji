@@ -493,7 +493,7 @@ Jenkinsfile                流水线：检出 → 单测 → 补 vendor → 构�
 deploy/prepare_host.sh     服务器一次性初始化（目录 / 权限 / 迁移旧容器数据）
 deploy/setup_host_agent.sh 宿主机 SSH 子节点一键准备（推荐，构建跑在宿主机层面）
 deploy/jenkins_container_setup.sh  备选：把 docker 能力塞进 Jenkins 容器
-deploy/ensure_vendor.sh    补齐离线构建资源（vendor/ 不入库，见文档「坑 1」）
+deploy/ensure_vendor.sh    保底：vendor/ 缺失时自动补齐（正常不需要）
 deploy/run_tests.sh        构建前单元测试（依赖装不上时自动跳过，不阻断）
 deploy/deploy.sh           换容器 + 健康检查 + 失败自动回滚
 ```
@@ -504,7 +504,7 @@ deploy/deploy.sh           换容器 + 健康检查 + 失败自动回滚
 # 1) 服务器（只需一次）
 sudo bash deploy/prepare_host.sh            # 建 /opt/zeji/app、jenkins 加入 docker 组
 vi /opt/zeji/app/zeji.env                   # 填 ZEJI_PASSWORD / ZEJI_LLM_API_KEY
-scp -r vendor/* root@<服务器IP>:/opt/zeji/vendor/   # 从本机传离线构建资源
+# vendor/（中文字体 + 离线 wheels，48MB）已入库，clone 下来就有，无需另传
 
 # 1.5) Jenkins 是 Docker 部署的：推荐给宿主机配一个子节点，构建全在宿主机跑
 sudo bash deploy/setup_host_agent.sh            # 建账号/加 docker 组/生成密钥，打印节点表单
@@ -522,9 +522,10 @@ sudo bash deploy/setup_host_agent.sh            # 建账号/加 docker 组/生�
 git push        # 之后全自动
 ```
 
-> 两个前提别漏：① `vendor/` 不入库，云端必须靠服务器缓存或在线生成补齐，
-> 否则 `docker build` 的 COPY 会失败；② Jenkins 需要 docker 权限
-> （`usermod -aG docker jenkins`；容器化 Jenkins 要挂 `/var/run/docker.sock`）。
+> 两个前提别漏：① `vendor/` 已入库（48MB），若构建报
+> `COPY failed: ... vendor/fonts/wqy-zenhei.ttc`，说明拉到的代码缺 vendor，
+> 用 `bash deploy/ensure_vendor.sh` 补齐；② Jenkins 需要 docker 权限
+> （子节点方案：把 agent 账号加入 docker 组；容器化方案：挂 `/var/run/docker.sock`）。
 
 ## 择吉判定规则
 

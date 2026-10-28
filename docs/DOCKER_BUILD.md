@@ -107,13 +107,25 @@ docker images zeji
 # 期望约 280–400 MB（Python 基础镜像 + 内置字体 36MB + 依赖）
 ```
 
-### 离线资源维护（vendor/，约 48MB，不入 git）
+### 离线资源维护（vendor/，约 48MB，**已入库**）
 
-`vendor/` 被 `.gitignore` 排除。换机器、升级依赖或字体时重新生成：
+`vendor/` 已纳入 git（Dockerfile 构建时 `COPY` 必需，不入库会导致云端 CI 拉下代码后
+`COPY failed: file not found`）。所以 `git clone` 之后直接就能打镜像，无需额外准备。
+
+升级依赖或字体时重新生成，并把结果提交：
 
 ```bash
 python scripts/update_vendor.py            # 重建全部（字体 + wheels）
 python scripts/update_vendor.py --wheels   # 只更新依赖 wheels
+git add vendor && git commit -m "更新离线构建资源"   # 记得提交，否则 CI 拉不到
+```
+
+国内服务器下载不畅时可用镜像站：
+
+```bash
+DEB_MIRROR=https://mirrors.tuna.tsinghua.edu.cn/debian \
+PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
+python scripts/update_vendor.py
 ```
 
 脚本会自动下载 Debian bookworm 官方字体包并提取 `.ttc`、下载 Linux 平台 wheels
@@ -194,7 +206,7 @@ curl http://127.0.0.1:8000/api/health
 | 现象 | 原因 / 处理 |
 |---|---|
 | 构建在 `FROM python:3.12-slim-bookworm` 卡住 | 唯一需要联网的环节（拉基础镜像）。等它完成，或在有网的机器 `docker pull` 后 `docker save/load` 搬过来；也可配镜像加速器 |
-| `COPY vendor/... 失败: file not found` | 构建目录里没有 vendor/（比如直接从 git clone，vendor 不入库）。运行 `python scripts/update_vendor.py` 重建，或使用 dist 打包的完整源码包 |
+| `COPY vendor/... 失败: file not found` | 构建目录里没有 vendor/。正常 clone 应该带它；若是旧版本代码或被人删了，运行 `python scripts/update_vendor.py` 重建，或 `git checkout -- vendor` |
 | `未找到系统中文字体`（运行期） | 内置字体缺失，理论上不会发生（构建时已 `ls` 验证）。若发生，检查 vendor/fonts 是否完整 |
 | 登录后随机被踢回登录页 | 启动命令缺 `--preload`，两个 worker 各生成了一份密钥。Dockerfile 已带，勿删 |
 | 聊天很卡 / 第二个请求排队 | 已改用 gthread（2 worker × 4 线程）。若仍不够，把 `--threads` 调大 |

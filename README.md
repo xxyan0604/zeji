@@ -491,6 +491,7 @@ jishi.xlsx                吉时数据（必需）
 ```
 Jenkinsfile                流水线：检出 → 单测 → 补 vendor → 构建 → 部署
 deploy/prepare_host.sh     服务器一次性初始化（目录 / 权限 / 迁移旧容器数据）
+deploy/jenkins_container_setup.sh  容器化 Jenkins 一键补齐 docker 能力（必跑）
 deploy/ensure_vendor.sh    补齐离线构建资源（vendor/ 不入库，见文档「坑 1」）
 deploy/run_tests.sh        构建前单元测试（依赖装不上时自动跳过，不阻断）
 deploy/deploy.sh           换容器 + 健康检查 + 失败自动回滚
@@ -503,6 +504,10 @@ deploy/deploy.sh           换容器 + 健康检查 + 失败自动回滚
 sudo bash deploy/prepare_host.sh            # 建 /opt/zeji/app、jenkins 加入 docker 组
 vi /opt/zeji/app/zeji.env                   # 填 ZEJI_PASSWORD / ZEJI_LLM_API_KEY
 scp -r vendor/* root@<服务器IP>:/opt/zeji/vendor/   # 从本机传离线构建资源
+
+# 1.5) 若 Jenkins 是 Docker 部署的，先让它能操作 docker（沿用原卷与端口重建）
+sudo bash deploy/jenkins_container_setup.sh            # 先看诊断
+sudo bash deploy/jenkins_container_setup.sh --apply    # 确认后重建（旧容器改名保留）
 
 # 2) GitHub：生成勾选 repo 的 PAT，配到 Jenkins 凭据（ID: zeji-github）
 

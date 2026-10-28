@@ -33,6 +33,71 @@
 
 ---
 
+## 0.5 容器化 Jenkins 改造（Docker 部署的 Jenkins 必读）
+
+用 `docker run jenkins/jenkins:lts` 装的 Jenkins，默认**没有 docker 命令、连不上 docker**，
+流水线会在「构建镜像」那一步直接失败。缺三样：
+
+| 缺什么 | 后果 | 补法 |
+|---|---|---|
+| `/var/run/docker.sock` | 容器内没有 daemon 可连 | `-v /var/run/docker.sock:/var/run/docker.sock` |
+| docker CLI | `docker: command not found` | `-v /usr/bin/docker:/usr/bin/docker` |
+| docker 组 GID | `permission denied while trying to connect to the Docker daemon socket` | `--group-add <宿主机docker组GID>` |
+
+**还有个隐蔽陷阱**：`-v` 的卷路径由 **daemon** 解析（指宿主机），但 `--env-file`
+由 **CLI** 读取（指容器内）。CLI 跑在 Jenkins 容器里时：
+
+```
+-v /opt/zeji/app/data:/app/data       -> daemon 解析，读到宿主机的目录   ✓
+--env-file /opt/zeji/app/zeji.env     -> CLI 读取，读的是容器内的路径     ✗
+```
+
+所以还要把 `-v /opt/zeji:/opt/zeji` 挂进去，两边路径保持一致。
+
+### 一键处理
+
+```bash
+sudo bash deploy/jenkins_container_setup.sh            # 先诊断，打印建议命令
+sudo bash deploy/jenkins_container_setup.sh --apply    # 确认后自动重建
+```
+
+脚本会沿用原有的端口映射和数据卷，只补缺失项；旧容器改名为 `jenkins-bak` 保留，
+不会删数据。重建完成后自动验证：
+
+```bash
+docker exec -u jenkins jenkins docker ps    # 能列出容器就说明通了
+```
+
+### 手工等价命令
+
+```bash
+DOCKER_GID=$(getent group docker | cut -d: -f3)     # 通常是 999 或 989
+
+docker stop jenkins && docker rename jenkins jenkins-bak
+
+docker run -d --name jenkins --restart unless-stopped \
+  --group-add $DOCKER_GID \
+  -p 8080:8080 -p 50000:50000 \
+  -v jenkins_home:/var/jenkins_home \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v /usr/bin/docker:/usr/bin/docker \
+  -v /opt/zeji:/opt/zeji \
+  jenkins/jenkins:lts
+```
+
+> `-v jenkins_home:/var/jenkins_home` 必须和你原来那个卷名一致，否则任务和配置会丢。
+> 不确定的话先 `docker inspect jenkins --format '{{range .Mounts}}{{println .Source .Destination}}{{end}}'` 看。
+
+若挂载的二进制跑不起来（报 `docker: not found` 或缺少动态库），改成容器内安装：
+
+```bash
+docker exec -u root jenkins bash -c \
+  "apt-get update && apt-get install -y docker.io"
+```
+
+> 安全提示：把 docker socket 给 Jenkins 等同于给了宿主机 root 权限，
+> 只建议在自己独占的服务器上这么做。
+
 ## 1. 服务器一次性初始化
 
 在云服务器上执行（把本仓库的 `deploy/prepare_host.sh` 传上去，或直接在服务器上
@@ -158,6 +223,14 @@ git config --global https.proxy http://<代理host>:<port>
      - Script Path：`Jenkinsfile`
 
 ### 4.2 GitHub 侧
+
+Jenkins 有公网 IP 的话，Payload URL 直接写 `http://<公网IP>:8080/github-webhook/`。
+先确认端口确实映射出来了：
+
+```bash
+docker ps --filter name=jenkins --format '{{.Ports}}'   # 应看到 0.0.0.0:8080->8080/tcp
+curl -sS -o /dev/null -w "%{http_code}\n" http://<公网IP>:8080/github-webhook/   # 405/403 都算通了
+```
 
 仓库 → Settings → Webhooks → Add webhook：
 

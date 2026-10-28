@@ -30,6 +30,15 @@ echo "== 部署 ${IMAGE} =="
 # ---- 1. 目录与环境变量文件 ----
 mkdir -p "$APP_DIR/data" "$APP_DIR/logs"
 ENV_FILE="$APP_DIR/zeji.env"
+if [ ! -f "$ENV_FILE" ] && [ -f /.dockerenv ]; then
+    # --env-file 是 docker CLI 读的（不是 daemon），CLI 跑在 Jenkins 容器里时
+    # 读的是容器内路径；卷路径才是 daemon 解析的宿主机路径。两者不要混为一谈。
+    echo "!! 在容器内执行，却找不到 $ENV_FILE"
+    echo "   卷路径由 daemon 解析（指向宿主机），但 --env-file 由 CLI 读取（指向容器内）。"
+    echo "   请给 Jenkins 容器补挂载：-v ${APP_ROOT:-/opt/zeji}:${APP_ROOT:-/opt/zeji}"
+    echo "   （可用 bash deploy/jenkins_container_setup.sh 自动处理）"
+    exit 1
+fi
 if [ ! -f "$ENV_FILE" ]; then
     echo "> 未找到 $ENV_FILE，生成模板（首次部署请填好口令后再构建）"
     cat > "$ENV_FILE" <<'EOF'

@@ -54,6 +54,7 @@ PORT=8080 python app.py   # 指定端口
 |---|---|---|---|
 | `/` | 公开测算页 | 无需登录 | **只有**个人测算：年份 + 女方属相 + 是否有兄弟 → 择吉要点、每日吉时、两个大利月的**吉日表**（页面直接查看，**无 PDF 下载入口**） |
 | `/chat` | 对话择吉页 | 无需登录 | 自然语言对话测算，民俗释义来自知识库（无 PDF 下载入口） |
+| `/daily` | 每日宜忌卡片页 | 无需登录 | 当天历法 + 七条规则 + 吉时 + 属相宜忌，可直接保存小红书卡片图 |
 | `/admin` | 管理台 | **需登录** | 个人测算（额外含「所有日期」表）+ 整年测算（12 属相 + 12 个月，PDF 13 页） |
 | `/admin/kb` | 知识库管理 | **需登录** | 新增/编辑/删除条目、上传知识文档（.md/.txt/.json）、导出 md |
 | `/login` | 登录页 | — | 输入访问口令 |
@@ -178,6 +179,36 @@ backup_count = 5         ; 保留历史份数（access.log.1 ~ access.log.5）
 接口：`GET/POST /api/admin/kb`、`PUT/DELETE /api/admin/kb/<id>`、
 `POST /api/admin/kb/import?mode=merge|replace`、`GET /api/admin/kb/export`（均需登录）。
 
+## 每日宜忌卡片（小红书）
+
+把某一天的历法信息与七条规则渲染成 **1080×1440 竖版 PNG**，适合直接发小红书：
+
+- 日期头：公历 / 农历 / 干支历 / 本月大利月属相；
+- 结论条：宜嫁娶（朱红）或不宜嫁娶（灰），不宜时直接列出未通过的理由；
+- 七条规则 + 「女方有兄弟」格：周堂图、杨公日、月忌日、金符经、黄黑道、亥不嫁娶、节气月，
+  逐条给「吉 / 忌」徽章；
+- 当日吉时：十二时辰色块（青龙·明堂·金匮·天德·玉堂·司命为吉，绿色；其余灰）；
+- 属相宜忌：本月大利月属相的忌三相、上下车朝向、安床坐帐方位；
+- **黑道日破解提醒**：建星带「黑」（建/满/平/收）或「不可」（闭/破）即为黑道日，
+  卡片会加一行「破解：黑道日，宜穿黄鞋、黄袜破解」。注意吉日也可能逢黑道（如「收（黑）」），
+  这类日子同样提醒。
+
+命令行出图：
+
+```bash
+python scripts/daily_card.py                       # 今天 -> output/zeji-YYYYMMDD.png
+python scripts/daily_card.py --date 2026-10-12     # 指定日期
+python scripts/daily_card.py --date 2026-10-12 --out card.png
+python scripts/daily_card.py --date 2026-10-01 --days 31            # 连续生成一个月
+python scripts/daily_card.py --date 2026-10-01 --days 31 --only-good # 只出吉日卡
+```
+
+也可在网页 `/daily` 选日期预览并一键保存，或直接取接口 `/api/daily/card?date=2026-10-12`。
+
+> 判定逻辑与 PDF 完全一致：`src/daily.py` 只做数据聚合，吉凶仍由 `src/day.py` 计算，
+> 单日结论与整月扫描结果一致（有回归测试覆盖）。
+> 卡片需要中文字体（Windows 用系统黑体/宋体，Linux/Docker 用文泉驿正黑、文鼎明体）。
+
 ## 目录结构
 
 ```
@@ -196,6 +227,7 @@ data/
 web/
   index.html          公开页：个人测算（无需登录）
   chat.html           公开页：对话择吉（无需登录）
+  daily.html          公开页：每日宜忌卡片（无需登录）
   admin.html          管理台：个人测算 + 整年测算（需登录）
   kb.html             知识库管理页（需登录）
   logs.html           访问日志查看页（需登录）
@@ -207,8 +239,13 @@ src/
   chat.py             对话引擎：槽位抽取 + 结果话术 + 术语/知识库问答
   kb.py               知识库：存储 / 检索 / 导入导出
   llm.py              DeepSeek 客户端：槽位补抽 / 话术润色 / 知识库问答
-  pdf.py              PDF 生成：整年版 13 页 / 个人版 3 页
+  pdf.py              PDF 生成：整年版 13 页 / 个人版 3 页（含中文字体查找）
+  daily.py            单日数据聚合：七条规则 + 吉时 + 属相宜忌 + 黑道提醒
+  card.py             每日卡片渲染：1080×1440 竖版 PNG（Pillow）
   main.py             命令行逻辑
+scripts/
+  daily_card.py       每日卡片命令行出图（--date/--days/--only-good）
+  update_vendor.py    重建 vendor/ 离线构建资源（字体 + wheels）
 ```
 
 ## API
@@ -217,6 +254,8 @@ src/
 |---|---|---|---|
 | GET | `/api/health` | 公开 | 健康检查 |
 | GET | `/api/jishi` | 公开 | 每日吉时表 |
+| GET | `/api/daily?date=YYYY-MM-DD` | 公开 | 当天（缺省今天）择吉数据：七条规则、吉时、属相宜忌、黑道提醒 |
+| GET | `/api/daily/card?date=YYYY-MM-DD` | 公开 | 当天的小红书卡片 PNG（1080×1440，带缓存） |
 | POST | `/api/login` | 公开 | 提交 `{"password": "..."}`，成功后写 Cookie |
 | POST | `/api/logout` | 公开 | 清除登录 Cookie |
 | GET | `/api/person?year=&zodiac=&brother=` | 公开 | 个人数据（属相要点 + 两个大利月） |

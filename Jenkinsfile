@@ -10,7 +10,11 @@
 // ============================================================
 
 pipeline {
-    agent any
+    // 构建跑在哪个节点：
+    //   host      = 宿主机 SSH 子节点（推荐，见 docs/JENKINS_CI.md 方案 D）
+    //   built-in  = Jenkins 自己（需要容器挂了 docker.sock，见文档 0.5 节）
+    //   any       = 随便哪个都行
+    agent { label "${params.AGENT_LABEL}" }
 
     options {
         timestamps()
@@ -20,6 +24,8 @@ pipeline {
     }
 
     parameters {
+        string(name: 'AGENT_LABEL', defaultValue: 'host',
+               description: '执行节点：宿主机子节点填 host；没建子节点就填 built-in 或 any')
         booleanParam(name: 'RUN_TESTS', defaultValue: true,
                      description: '构建前跑单元测试（缺依赖时自动跳过，不阻断）')
         booleanParam(name: 'REBUILD_VENDOR', defaultValue: false,

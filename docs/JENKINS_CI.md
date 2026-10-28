@@ -33,7 +33,52 @@
 
 ---
 
-## 0.5 容器化 Jenkins 改造（Docker 部署的 Jenkins 必读）
+## 0.4 推荐方案：给宿主机配一个 Jenkins 子节点
+
+**这是容器化 Jenkins 的最佳解法**：给宿主机配一个 SSH 子节点，让检出、构建、
+部署全部在宿主机层面执行。相比把 `docker.sock` 挂进 Jenkins 容器：
+
+| | 挂 socket 进容器（0.5 节） | 宿主机 SSH 子节点（本节） |
+|---|---|---|
+| 容器权限 | 等同宿主机 root | 无任何特权 |
+| docker CLI | 要额外挂载或容器内安装 | 宿主机原生，版本一致 |
+| 路径一致性 | `--env-file` 有坑（CLI 在容器内读文件） | CLI 与文件同机，路径天然一致 |
+| 额外依赖 | 无 | 宿主机需 JRE + sshd |
+| 适用 | 图省事 / 一次性 | 长期使用、服务器不止你一个人用 |
+
+### 一键准备（在宿主机上跑）
+
+```bash
+sudo bash deploy/setup_host_agent.sh            # 建账号、加 docker 组、生成 SSH 密钥
+sudo bash deploy/setup_host_agent.sh --install-java   # 缺 JRE 时用这个
+```
+
+脚本最后会打印一段私钥和 Jenkins 节点表单，照着填即可。
+
+### 三个容易填错的地方
+
+1. **Host 不能填 `127.0.0.1`**——Jenkins 在容器里，那是容器自己。
+   脚本会自动算出宿主机内网 IP；Jenkins 若用 `--network host` 才填 `127.0.0.1`。
+2. **宿主机必须有 Java**，否则节点连上就断开（agent.jar 跑不起来）。
+   `apt-get install -y openjdk-17-jre-headless` / `yum install -y java-17-openjdk-headless`。
+3. **标签要和 Jenkinsfile 对上**：节点 Labels 填 `host`，
+   `Jenkinsfile` 里 `AGENT_LABEL` 参数默认就是 `host`。想让 master 自己跑就改成 `built-in`。
+
+### 验证
+
+```bash
+# Jenkins 网页 → 节点 host → 日志，出现 Agent successfully connected
+# 然后在宿主机上确认工作区真的落在本地
+ls /opt/jenkins-agent/workspace/zeji
+```
+
+之后 Webhook、凭据、任务配置跟方案 A/B 完全一样，不需要改。
+
+---
+
+## 0.5 备选方案：直接把 docker 能力塞进 Jenkins 容器
+
+（如果已经按 0.4 配好宿主机子节点，这一节可以跳过。）
 
 用 `docker run jenkins/jenkins:lts` 装的 Jenkins，默认**没有 docker 命令、连不上 docker**，
 流水线会在「构建镜像」那一步直接失败。缺三样：

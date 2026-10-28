@@ -16,9 +16,11 @@ config.ini
 # 打包产物（镜像源码压缩包）
 dist/
 
-# 离线构建资源（字体 deb 提取物 + Linux wheels，约 38MB 二进制不入库；
-# 需要重建时运行：python scripts/update_vendor.py）
-vendor/
+# 离线构建资源（字体 + Linux wheels，约 48MB）：**必须入库**
+# Dockerfile 里有 COPY vendor/fonts/... 与 COPY vendor/wheels/，不入库的话
+# 云端 Jenkins 拉下代码会直接 COPY failed。升级依赖时运行：
+#   python scripts/update_vendor.py
+vendor/.debs/     # 解包 deb 的临时下载目录，不入库
 
 # 本地记录
 .workbuddy/

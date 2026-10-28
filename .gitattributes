@@ -18,6 +18,9 @@ requirements.txt  text eol=lf
 *.bat             text eol=crlf
 
 # 二进制，不要做任何转换
+*.ttc             binary
+*.whl             binary
+vendor/**         binary
 *.xlsx            binary
 *.png             binary
 *.pdf             binary

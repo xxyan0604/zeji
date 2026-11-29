@@ -3,19 +3,24 @@
 目标：本地 `git push` 到 GitHub 之后，云服务器上的 Jenkins 自动拉取代码、
 重新打 Docker 镜像、替换运行中的容器，全程无需人工登录服务器。
 
+> **当前在用的流水线（2026-11-29 起）**：仓库根目录 `Jenkinsfile` 已换成简化版
+> ——节点标签 `yun-node`（宿主机子节点）、环境变量文件 `/home/docker/zeji/.env`、
+> 部署用 `docker compose up -d --build`。阶段为：
+> 拉取代码 → 准备环境文件 → 停止旧容器 → 构建并启动 → 状态检查。
+> 触发靠 Jenkins 任务里勾的 GitHub Webhook（文件里**没有** `pollSCM`）。
+> `deploy/*.sh` 是上一版方案（`zeji.env` / 镜像 tag / 自动回滚），保留备用，
+> 当前流水线不再调用它们。
+
 ```
 本机 git push  ──▶  GitHub (xxyan0604/zeji, 私有)
-                        │
-            ┌───────────┴────────────┐
-            │ Webhook（推荐，秒级）   │  轮询 SCM（每 5 分钟）
-            └───────────┬────────────┘
+                        │  GitHub Webhook
                         ▼
-              云服务器 Jenkins
+              云服务器 Jenkins（节点 yun-node，宿主机执行）
                 1. checkout scm（用 PAT 拉私有库）
-                2. 单元测试（可选）
-                3. 补齐 vendor/  ← 关键，见「坑 1」
-                4. docker build -t zeji:<build>-<sha>
-                5. deploy.sh：换容器 + 健康检查 + 失败自动回滚
+                2. cp /home/docker/zeji/.env ./.env
+                3. docker stop/rm zeji
+                4. docker compose up -d --build   ← vendor/ 已入库，直接可构建
+                5. docker compose ps + inspect 状态检查
 ```
 
 ---
@@ -28,8 +33,12 @@
 | **B. 轮询 SCM** | Jenkins 不需要被外网访问 | 最多 5 分钟 | ★★★★ |
 | C. 手动点构建 | 无所谓 | — | 调试用 |
 
-`Jenkinsfile` 里默认写了 `pollSCM('H/5 * * * *')`，即使不配 Webhook 也能跑；
-配好 Webhook 后两者并存无害。赶时间可以只用方案 B，跳过下面第 4 节。
+当前 `Jenkinsfile` **没有** `pollSCM`，靠第 4 节的 Webhook 触发（Jenkins 有公网 IP）。
+若要用方案 B，在 `options { ... }` 后自行加一段：
+
+```groovy
+triggers { pollSCM('H/5 * * * *') }
+```
 
 ---
 
@@ -61,8 +70,8 @@ sudo bash deploy/setup_host_agent.sh --install-java   # 缺 JRE 时用这个
    脚本会自动算出宿主机内网 IP；Jenkins 若用 `--network host` 才填 `127.0.0.1`。
 2. **宿主机必须有 Java**，否则节点连上就断开（agent.jar 跑不起来）。
    `apt-get install -y openjdk-17-jre-headless` / `yum install -y java-17-openjdk-headless`。
-3. **标签要和 Jenkinsfile 对上**：节点 Labels 填 `host`，
-   `Jenkinsfile` 里 `AGENT_LABEL` 参数默认就是 `host`。想让 master 自己跑就改成 `built-in`。
+3. **标签要和 Jenkinsfile 对上**：当前 `Jenkinsfile` 写死 `agent { label 'yun-node' }`，
+   所以节点 Labels 必须填 `yun-node`（或把文件里的标签改成你的实际标签）。
 
 ### 验证
 
@@ -319,11 +328,16 @@ server {
 
 ---
 
-## 5. 方案 B：什么都不配，等它轮询
+## 5. 方案 B：不用公网，改轮询（当前文件未启用）
 
-只要 Jenkins 任务里 SCM 配好、Jenkinsfile 里有 `pollSCM`，Jenkins 会每 5 分钟
-检查一次远端是否有新提交，有就自动构建。**不需要公网 IP、不需要开端口。**
-想改频率就编辑 `Jenkinsfile` 里的 `pollSCM('H/5 * * * *')`（如 `H/2 * * * *` = 2 分钟）。
+在 `Jenkinsfile` 的 `options { ... }` 后加：
+
+```groovy
+triggers { pollSCM('H/5 * * * *') }
+```
+
+Jenkins 就会每 5 分钟检查一次远端是否有新提交，有就自动构建，
+**不需要公网 IP、不需要开端口**。改频率把 `H/5` 换成 `H/2` 即可。
 
 ---
 
@@ -338,7 +352,7 @@ docker logs -f jenkins            # Jenkins 容器化部署时
 # 或 Jenkins 网页 → zeji 任务 → Console Output
 ```
 
-应该看到：`检出代码 → 单元测试 → 准备离线构建资源 → 构建镜像 → 部署`，
+应该看到：`拉取代码 → 准备环境文件 → 停止旧容器 → 构建并启动 → 状态检查`，
 最后打印容器状态。然后：
 
 ```bash

@@ -483,49 +483,44 @@ jishi.xlsx                吉时数据（必需）
 
 ### 方式 C：Jenkins 自动构建（push 即发布）
 
-配好之后，本机 `git push` → 云服务器 Jenkins 自动拉代码、打镜像、换容器，
-健康检查失败还会自动回滚上一个版本。完整步骤见 **[docs/JENKINS_CI.md](docs/JENKINS_CI.md)**。
+配好之后，本机 `git push` → 云服务器 Jenkins（宿主机子节点）自动拉代码、
+`docker compose up -d --build` 重建并启动容器，最后做状态检查。
+完整步骤见 **[docs/JENKINS_CI.md](docs/JENKINS_CI.md)**。
 
-仓库内已提供：
+当前流水线（`Jenkinsfile`）：
 
 ```
-Jenkinsfile                流水线：检出 → 单测 → 补 vendor → 构建 → 部署
-deploy/prepare_host.sh     服务器一次性初始化（目录 / 权限 / 迁移旧容器数据）
-deploy/setup_host_agent.sh 宿主机 SSH 子节点一键准备（推荐，构建跑在宿主机层面）
-deploy/jenkins_container_setup.sh  备选：把 docker 能力塞进 Jenkins 容器
-deploy/ensure_vendor.sh    保底：vendor/ 缺失时自动补齐（正常不需要）
-deploy/run_tests.sh        构建前单元测试（依赖装不上时自动跳过，不阻断）
-deploy/deploy.sh           换容器 + 健康检查 + 失败自动回滚
+拉取代码 → 准备环境文件 → 停止旧容器 → 构建并启动 → 状态检查
 ```
+
+- 节点标签：`yun-node`（宿主机子节点，构建全在宿主机层面执行）
+- 环境变量文件：`ENV_SRC = /home/docker/zeji/.env`，构建时拷到工作区 `./.env`
+- 触发：Jenkins 任务里勾 GitHub hook trigger（文件内**不含** `pollSCM`）
+- `vendor/`（中文字体 + 离线 wheels，48MB）已入库，clone 下来即可构建
 
 最小可用流程：
 
 ```bash
-# 1) 服务器（只需一次）
-sudo bash deploy/prepare_host.sh            # 建 /opt/zeji/app、jenkins 加入 docker 组
-vi /opt/zeji/app/zeji.env                   # 填 ZEJI_PASSWORD / ZEJI_LLM_API_KEY
-# vendor/（中文字体 + 离线 wheels，48MB）已入库，clone 下来就有，无需另传
+# 1) 服务器上的环境变量文件（不入库）
+cp .env.example /home/docker/zeji/.env
+vi /home/docker/zeji/.env            # 填 ZEJI_PASSWORD / ZEJI_LLM_API_KEY
 
-# 1.5) Jenkins 是 Docker 部署的：推荐给宿主机配一个子节点，构建全在宿主机跑
-sudo bash deploy/setup_host_agent.sh            # 建账号/加 docker 组/生成密钥，打印节点表单
-#      照着打印的内容在 Jenkins → Nodes 里建节点（标签 host），私钥直接粘贴
-#      备选（不建子节点）：sudo bash deploy/jenkins_container_setup.sh --apply
+# 2) Jenkins 子节点：标签 yun-node，能执行 docker / docker compose
+sudo bash deploy/setup_host_agent.sh   # 建账号/加 docker 组/生成密钥，打印节点表单
 
-# 2) GitHub：生成勾选 repo 的 PAT，配到 Jenkins 凭据（ID: zeji-github）
-
-# 3) Jenkins：新建 Pipeline 任务，SCM 指向本仓库，Script Path = Jenkinsfile
-#    - 有公网 IP：勾 GitHub hook trigger + 仓库 Webhook 指向
-#      http://<IP>:8080/github-webhook/（安全组放行 8080）
-#    - 无公网 IP：什么都不配，Jenkinsfile 里的 pollSCM 每 5 分钟自动检查
+# 3) 新建 Pipeline 任务：SCM 指向本仓库，Script Path = Jenkinsfile，
+#    凭据用 GitHub PAT，勾 GitHub hook trigger for GITScm polling
 
 # 4) 本机
 git push        # 之后全自动
 ```
 
-> 两个前提别漏：① `vendor/` 已入库（48MB），若构建报
+> 注意：`docker-compose.yml` 的卷是 `./data`、`./logs`，相对 compose 所在目录
+> （即 Jenkins 工作区）。若工作区不固定，请把它们软链到宿主机持久目录，
+> 否则登录密钥与知识库会随工作区漂移。若构建报
 > `COPY failed: ... vendor/fonts/wqy-zenhei.ttc`，说明拉到的代码缺 vendor，
-> 用 `bash deploy/ensure_vendor.sh` 补齐；② Jenkins 需要 docker 权限
-> （子节点方案：把 agent 账号加入 docker 组；容器化方案：挂 `/var/run/docker.sock`）。
+> 用 `bash deploy/ensure_vendor.sh` 补齐。
+> `deploy/*.sh` 是上一版方案（`zeji.env` / 镜像 tag / 自动回滚），保留备用。
 
 ## 择吉判定规则
 
